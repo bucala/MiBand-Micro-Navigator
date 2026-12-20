@@ -94,6 +94,12 @@ Postup je prevzatý z [oryonatan/xiaomi-band-development](https://github.com/ory
 Stránka sa otvára cez `app_process` a obfuskované triedy Mi Fitness (`tools/band-launcher/LaunchFragment.java`) –
 po aktualizácii Mi Fitness sa to môže pokaziť. Záloha: **AstroBox** alebo **Notify for Xiaomi**.
 
+> ⚠ **Overené 20. 12. 2026: Mi Fitness 3.60.0i túto cestu zablokovala.** `ThirdAppDebugFragment` už neexistuje;
+> nástupca `com.xiaomi.fitness.devicesettings.base.cta.DeviceInstallAPPDebugFragment` je v aplikácii, ale obe
+> hostiteľské aktivity (`…baseui.common.CommonBaseActivity`, `…devicesettings.base.CommonBaseActivity`) majú
+> `exported=false` a Android ich zo shellu odmietne spustiť (`checkStartAnyActivityPermission`).
+> Skript to vypíše a skončí. Na 3.60.x treba iný spôsob inštalácie (emulátor, Gadgetbridge, staršia Mi Fitness).
+
 **Do emulátora** (bez náramku, rýchle ladenie rozloženia): v AIoT IDE spusti Vela emulátor, potom
 
 ```powershell
