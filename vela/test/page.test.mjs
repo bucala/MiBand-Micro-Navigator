@@ -142,6 +142,18 @@ conn.onmessage({ data: JSON.stringify({ v: 1, t: 'nav', m: 'arrow', dir: 'left',
 advance(DEMO_STEP_MS * 5)
 assert.equal(page.dir, 'left'); assert.equal(page.dist, '80 m')
 
+// zvýraznenie vzdialenosti: blízky manéver žltý, cieľ zelený, ďaleký/mimo trasy neutrálny
+conn.onmessage({ data: JSON.stringify({ v: 1, t: 'nav', dir: 'left', dist: '30 m' }) })
+assert.equal(page.near, true); assert.equal(page.arrived, false)
+conn.onmessage({ data: JSON.stringify({ v: 1, t: 'nav', dir: 'straight', dist: '1,2 km' }) })
+assert.equal(page.near, false)
+conn.onmessage({ data: JSON.stringify({ v: 1, t: 'nav', dir: 'left', dist: '120 m' }) })
+assert.equal(page.near, false, '120 m ešte nie je blízko')
+conn.onmessage({ data: JSON.stringify({ v: 1, t: 'nav', dir: 'arrive', dist: '10 m' }) })
+assert.equal(page.arrived, true); assert.equal(page.near, false)
+conn.onmessage({ data: JSON.stringify({ v: 1, t: 'nav', dir: 'left', dist: '20 m', off: true }) })
+assert.equal(page.near, false, 'mimo trasy nie je near'); assert.equal(page.arrived, false)
+
 // ak telefón pošle dáta skôr, než sa demo zapne, demo sa nespustí
 const p2 = Object.assign({}, def, def.private)
 p2.onInit()

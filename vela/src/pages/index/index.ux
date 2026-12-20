@@ -5,7 +5,7 @@
     <!-- ===== Režim B: šípkový (portrait, čierne pozadie = AMOLED úspora) ===== -->
     <div if="{{mode === 'arrow'}}" class="arrow-mode">
       <image class="arrow-img" src="/common/arrows/{{dir}}.png"></image>
-      <text class="arrow-dist {{off ? 'warn' : ''}}">{{off ? 'MIMO TRASY' : dist}}</text>
+      <text class="arrow-dist {{off ? 'warn' : (arrived ? 'done' : (near ? 'near' : ''))}}">{{off ? 'MIMO TRASY' : dist}}</text>
       <text class="arrow-street" if="{{street}}">{{street}}</text>
       <text class="arrow-foot">{{rem}}  ·  {{eta}}</text>
       <text class="link-dot {{linkOk ? 'ok' : 'bad'}}">●</text>
@@ -22,6 +22,7 @@
           <div class="panel-texts">
             <text class="panel-dist {{off ? 'warn' : ''}}">{{off ? 'MIMO' : dist}}</text>
             <text class="panel-street">{{street}}</text>
+            <text class="panel-foot">{{rem}}  ·  {{eta}}</text>
           </div>
         </div>
       </div>
@@ -56,6 +57,8 @@ export default {
     rem: '',
     eta: '',
     off: false,
+    near: false,            // manéver je blízko (≤ 50 m) → vzdialenosť žltá
+    arrived: false,         // posledný manéver = cieľ → vzdialenosť zelená
     linkOk: false,
     lastErr: 0,
     mapSrc: '',
@@ -126,6 +129,7 @@ export default {
     this.demo = false
     this.mapSrc = ''
     this.dist = '--'; this.street = ''; this.rem = ''; this.eta = ''; this.off = false; this.dir = 'straight'
+    this.near = false; this.arrived = false
   },
 
   runDemoTimer() {
@@ -204,7 +208,16 @@ export default {
     this.rem = m.rem || ''
     this.eta = m.eta || ''
     this.off = !!m.off
+    this.arrived = m.dir === 'arrive'
+    this.near = !m.off && !this.arrived && this.isNear(m.dist)
     if (m.vib) this.vibrate(m.off ? 'long' : 'short')
+  },
+
+  // "50 m" → true; "1,2 km" / "" → false. Len na zvýraznenie, nie na logiku.
+  isNear(s) {
+    if (!s || /km/i.test(s)) return false
+    const n = parseInt(String(s).replace(/[^0-9]/g, ''), 10)
+    return !isNaN(n) && n <= 50
   },
 
   onFrameEnd(m) {
@@ -312,6 +325,8 @@ export default {
 .arrow-street { font-size: 22px; color: #bbbbbb; margin-top: 8px; text-align: center; width: 180px; lines: 2; }
 .arrow-foot { font-size: 20px; color: #888888; margin-top: 24px; }
 .warn { color: #ff5040; }
+.near { color: #f1c40f; }       /* manéver ≤ 50 m */
+.done { color: #2ecc71; }       /* cieľ */
 .link-dot { position: absolute; top: 12px; right: 12px; font-size: 14px; }
 .ok { color: #2ecc71; }
 .demo-tag { position: absolute; top: 8px; left: 10px; font-size: 14px; color: #f1c40f; font-weight: bold; }
@@ -349,6 +364,7 @@ export default {
 .panel-texts { flex-direction: column; align-items: center; }
 .panel-dist { font-size: 40px; color: #ffffff; font-weight: bold; }
 .panel-street { font-size: 18px; color: #c8c8c8; width: 160px; text-align: center; lines: 1; text-overflow: ellipsis; }
+.panel-foot { font-size: 15px; color: #888888; margin-top: 6px; }
 
 .map-img { width: 192px; height: 319px; object-fit: cover; }
 .map-full { width: 192px; height: 490px; object-fit: cover; }
