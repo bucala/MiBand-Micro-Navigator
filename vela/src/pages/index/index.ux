@@ -15,7 +15,7 @@
     <!-- ===== Režim A: mapový (landscape, otočený o 90°) ===== -->
     <div elif="{{mode === 'map'}}" class="map-mode">
       <!-- Panel manévru: v landscape vľavo (35 %), na fyzickom displeji hore (171 px).
-           Box má landscape rozmery 171×192 a je otočený okolo stredu → text číta používateľ "naležato". -->
+           Box má landscape rozmery 171×192 a je otočený o 90° (okolo ľavého horného rohu, viď CSS) → text číta používateľ "naležato". -->
       <div class="panel-slot" if="{{!panelInImage}}">
         <div class="panel-rot">
           <image class="panel-arrow" src="/common/arrows/{{dir}}.png"></image>
@@ -329,12 +329,16 @@ export default {
   background-color: #111418;
 }
 .panel-rot {
-  /* landscape box 171×192, vycentrovaný v slote 192×171 a otočený okolo stredu */
+  /* landscape box 171×192 otočený o 90° v smere hodín.
+     Vela otáča okolo ĽAVÉHO HORNÉHO rohu (overené v emulátore, pages/rotlab):
+     po rotácii box zaberá x ∈ [left−192, left], y ∈ [top, top+171],
+     preto left = 192, top = 0. Origin nastavený explicitne kvôli inému FW. */
   position: absolute;
-  left: 10px;              /* (192-171)/2 */
-  top: -11px;              /* (171-192)/2 */
+  left: 192px;
+  top: 0px;
   width: 171px;
   height: 192px;
+  transform-origin: 0px 0px;
   transform: rotate(90deg);
   flex-direction: column;
   align-items: center;
