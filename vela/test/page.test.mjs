@@ -159,5 +159,20 @@ assert.equal(p3.demo, false)
 advance(DEMO_STEP_MS * 3)
 assert.equal(p3.dir, 'uturn', 'demo nesmie prepísať skutočné dáta')
 
-page.onDestroy(); p2.onDestroy(); p3.onDestroy()
+// emulátor bez interconnectu: instance() hodí výnimku → stránka žije a demo aj tak naskočí
+const realInstance = globalThis.__mocks.interconnect.instance
+globalThis.__mocks.interconnect.instance = () => { throw new Error('not supported') }
+const origErr = console.error; console.error = () => {}
+const p4 = Object.assign({}, def, def.private)
+p4.onInit(); p4.onShow()
+advance(DEMO_START_DELAY_MS + 1)
+assert.equal(p4.demo, true, 'demo musí bežať aj bez interconnectu')
+p4.onTouchStart({ touches: [{ clientX: 96, clientY: 400 }] })
+p4.onTouchEnd({ changedTouches: [{ clientX: 96, clientY: 200 }] }) // swipe hore bez spojenia nesmie spadnúť
+assert.equal(p4.mode, 'map')
+p4.onHide()
+console.error = origErr
+globalThis.__mocks.interconnect.instance = realInstance
+
+page.onDestroy(); p2.onDestroy(); p3.onDestroy(); p4.onDestroy()
 console.log('vela page + demo: OK')

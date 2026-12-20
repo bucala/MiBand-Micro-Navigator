@@ -75,14 +75,19 @@ export default {
 
   onInit() {
     this.asm = new FrameAssembler()
-    this.conn = interconnect.instance()
-    this.conn.onopen = () => { this.linkOk = true; this.stopDemo(); this.hello() }
-    this.conn.onclose = () => { this.linkOk = false }
-    this.conn.onerror = () => { this.linkOk = false }
-    this.conn.onmessage = (e) => this.onMessage(e)
-    this.checkLink(() => this.hello())
-    // Telefón sa neozval → demo (emulátor, náramok bez spárovanej appky)
+    // Demo časovač ako prvý: ak spojenie s telefónom zlyhá (emulátor nemusí mať interconnect), demo aj tak naskočí.
     this.demoStartTimer = setTimeout(() => { if (!this.linkOk) this.startDemo() }, DEMO_START_DELAY_MS)
+    try {
+      this.conn = interconnect.instance()
+      this.conn.onopen = () => { this.linkOk = true; this.stopDemo(); this.hello() }
+      this.conn.onclose = () => { this.linkOk = false }
+      this.conn.onerror = () => { this.linkOk = false }
+      this.conn.onmessage = (e) => this.onMessage(e)
+      this.checkLink(() => this.hello())
+    } catch (err) {
+      this.conn = null
+      console.error('MBN interconnect nedostupný: ' + err)
+    }
   },
 
   onShow() {
@@ -107,6 +112,7 @@ export default {
   // ---------- demo režim ----------
 
   startDemo() {
+    console.info('MBN demo start')
     this.player = new DemoPlayer()
     this.demo = true
     this.demoTick()
@@ -168,7 +174,9 @@ export default {
     if (!this.conn) return
     // Interconnect prenáša len stringy → vždy JSON.stringify (objekt by telefón dostal ako "[object Object]").
     // Kódy chýb: 1001/1006 = nezhodný podpis .rpk vs APK, 204 = odpojené.
-    this.conn.send({ data: JSON.stringify(obj), fail: (e, code) => { this.linkOk = false; this.lastErr = code } })
+    try {
+      this.conn.send({ data: JSON.stringify(obj), fail: (e, code) => { this.linkOk = false; this.lastErr = code } })
+    } catch (err) { this.linkOk = false }
   },
 
   onMessage(e) {
