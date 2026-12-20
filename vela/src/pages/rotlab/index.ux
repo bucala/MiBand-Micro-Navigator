@@ -1,0 +1,48 @@
+<template>
+  <!-- Laboratórium rotácie: ktorý spôsob otočenia o 90° Vela runtime vykreslí? (panel mapového režimu) -->
+  <div class="page">
+    <text class="t">A text transform</text>
+    <div class="box a"><text class="lbl rot">A 120 m</text></div>
+
+    <text class="t">B div transform (flex)</text>
+    <div class="box b"><div class="inner rot"><text class="lbl">B 120 m</text></div></div>
+
+    <text class="t">C absolute + transform</text>
+    <div class="box c"><div class="abs rot"><text class="lbl">C 120 m</text></div></div>
+
+    <text class="t">D transform-origin</text>
+    <div class="box d"><text class="lbl rot-o">D 120 m</text></div>
+
+    <text class="t">E animácia (forwards)</text>
+    <div class="box e"><text class="lbl anim">E 120 m</text></div>
+
+    <text class="t">F inline style</text>
+    <div class="box f"><text class="lbl" style="transform: rotate(90deg);">F 120 m</text></div>
+  </div>
+</template>
+
+<script>
+export default {}
+</script>
+
+<style>
+.page { width: 192px; height: 490px; flex-direction: column; background-color: #000000; padding-left: 6px; }
+.t { font-size: 11px; color: #888888; height: 14px; margin-top: 2px; }
+.box { width: 180px; height: 62px; justify-content: center; align-items: center; }
+.a { background-color: #402020; }
+.b { background-color: #204020; }
+.c { background-color: #202040; }
+.d { background-color: #404020; }
+.e { background-color: #204040; }
+.f { background-color: #402040; }
+.lbl { font-size: 16px; color: #ffffff; font-weight: bold; }
+.inner { width: 90px; height: 30px; justify-content: center; align-items: center; background-color: #3a7a3a; }
+.abs { position: absolute; left: 45px; top: 16px; width: 90px; height: 30px; justify-content: center; align-items: center; background-color: #3a3a9a; }
+.rot { transform: rotate(90deg); }
+.rot-o { transform-origin: 50% 50%; transform: rotate(90deg); }
+.anim { animation-name: turn; animation-duration: 10ms; animation-fill-mode: forwards; }
+@keyframes turn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(90deg); }
+}
+</style>

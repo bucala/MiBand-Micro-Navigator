@@ -39,6 +39,9 @@
       },
       "pages/spike": {
         "component": "index"
+      },
+      "pages/rotlab": {
+        "component": "index"
       }
     }
   },
