@@ -41,12 +41,14 @@ export default {
     this.conn.onclose = () => { this.linkOk = false }
     this.conn.onerror = (e) => { this.linkOk = false; this.err = 'err ' + JSON.stringify(e) }
     this.conn.onmessage = (e) => this.onMsg(e)
-    this.conn.getReadyState({ success: (d) => { this.linkOk = d.status === 1 } })
+    if (this.conn.getReadyState) this.conn.getReadyState({ success: (d) => { this.linkOk = d.status === 1 } })
+    else if (this.conn.getApkStatus) this.conn.getApkStatus({ success: (d) => { this.linkOk = d && d.status === 'CONNECTED' } })
   },
 
   reply(o) {
     o.v = 1
-    this.conn.send({ data: o, fail: (e) => { this.err = 'send ' + JSON.stringify(e) } })
+    // len string; kód 1001/1006 = podpis .rpk ≠ APK, 204 = odpojené
+    this.conn.send({ data: JSON.stringify(o), fail: (e, code) => { this.err = 'send ' + code + ' ' + JSON.stringify(e) } })
   },
 
   onMsg(e) {

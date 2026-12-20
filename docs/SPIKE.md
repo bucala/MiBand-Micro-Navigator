@@ -25,26 +25,79 @@ To overí len meraciu logiku. Čísla zo simulácie **nie sú merania**.
 
 ## Príprava
 
-**Potrebné:**
-- Mi Band 9 alebo 10 spárovaný s telefónom cez **Mi Fitness** (Xiaomi Wear),
-- Android telefón (Android 8+) s režimom vývojára,
-- **Xiaomi Vela / AIoT IDE** na zostavenie a nahratie `.rpk` do náramku,
-- vývojársky účet Xiaomi, registrácia aplikácie (package `sk.miband.navigator` + SHA-256 podpisového certifikátu)
-  a stiahnuté **Xiaomi Wear Third-Party App SDK** (`.aar`).
+> Overená zostava autora: **Mi Band 9 (M2345B1, HyperOS 2.3.98)**, **POCO X7 Pro (HyperOS 4, Android 17)**,
+> **Mi Fitness 3.60.0i** (medzinárodná verzia), Windows 11 PC.
 
-> ⚠ Presný postup registrácie a názov SDK sa môžu líšiť podľa toho, čo Xiaomi aktuálne ponúka. Ak prístup k SDK nedostaneš,
-> zapíš to do výsledkov – je to samo o sebe zásadné zistenie (alternatívy: Gadgetbridge na vývoj, pozri ARCHITECTURE.md § 6).
+### 1. PC (Windows)
 
-**Postup:**
-1. Skopíruj `.aar` do `android/app/libs/`. Gradle potom automaticky pridá `src/xiaomi/java` a appka použije reálne SDK
-   (`BuildConfig.HAS_XIAOMI_SDK = true`).
-2. Ak sa `XiaomiWearSdkImpl.kt` neskompiluje, uprav mená tried a metód podľa stiahnutej verzie SDK.
-   Zvyšok aplikácie pozná len rozhranie `WearSdk`, takže zmeny ostanú v tomto jednom súbore.
-3. Podpíš debug build certifikátom, ktorý si zaregistroval u Xiaomi, a nainštaluj ho do telefónu.
-4. V AIoT IDE otvor `vela/` (alebo nový projekt zo šablóny + skopírované `src/`) a nahraj appku do náramku.
-   Stránka `pages/spike` je v `manifest.json`. Ak ju náramok neotvorí sám po pripojení (`launchWearApp`),
-   dočasne nastav `"entry": "pages/spike"`.
-5. V telefóne: **MiBand Navigator → Spike / diagnostika spojenia → Pripojiť**.
+| Nástroj | Načo | Poznámka |
+|---|---|---|
+| **Android Studio** (obsahuje JDK 17 a `keytool`) | build APK | SDK a AVD daj na disk s miestom (`D:\Android\Sdk`), C: má málo |
+| **Android SDK Platform-Tools** (`adb`) | inštalácia APK, debug Mi Fitness | inštaluje sa cez Studio → SDK Manager |
+| **Git for Windows** | repo + `openssl` | `openssl` je v `C:\Program Files\Git\usr\bin` |
+| **Node.js LTS** | Vela build (`aiot`), testy protokolu | |
+| **Xiaomi Vela / AIoT IDE** (fork VS Code) | build `.rpk`, simulátor | z Xiaomi Vela dev portálu |
+
+### 2. Telefón
+
+1. *Nastavenia → O telefóne →* 7× ťuknúť na **verziu OS** → režim vývojára.
+2. *Ďalšie nastavenia → Možnosti vývojára:* **Ladenie USB** a **Inštalovať cez USB** (HyperOS vyžaduje prihlásený Mi účet a SIM).
+3. Po inštalácii MiBand Navigator: **Autoštart = zapnutý**, **Batéria = Bez obmedzení** (to isté pre **Mi Fitness**).
+4. Mi Fitness musí byť **medzinárodná** verzia (`com.xiaomi.wearable`, verzia končí na `i`).
+   Čínska `com.xiaomi.wearable.chn` tretie appky nepodporuje.
+
+### 3. Spoločný podpis APK + .rpk
+
+Xiaomi spojí appku v telefóne s appkou v náramku len keď majú **rovnaký package** (`sk.miband.navigator`)
+**a rovnaký podpisový certifikát**. Inak `send()` na náramku zlyhá s kódom **1001/1006**.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\make-signing.ps1
+```
+
+Skript vytvorí `keys/miband-nav.jks` (Gradle) a `vela/sign/{debug,release}/certificate.pem + private.pem` (Vela).
+Oba priečinky sú v `.gitignore`. Cestu a heslá zapíš do `android/local.properties` (vzor: `local.properties.example`).
+Vypíše aj SHA-256 odtlačok – ten treba pri registrácii appky na Xiaomi dev portáli.
+
+### 4. Xiaomi Wear SDK (.aar)
+
+Stiahni ho z **Xiaomi Wear / Vela open platform** (vývojársky účet Xiaomi). Priamy odkaz neexistuje;
+komunitné projekty ho volajú `xiaomi_wear_sdk.aar`. Skopíruj do `android/app/libs/` – Gradle zapne `src/xiaomi/java`.
+Ak sa `XiaomiWearSdkImpl.kt` neskompiluje, uprav mená v tomto jednom súbore (zvyšok pozná len `WearSdk`).
+
+Bez SDK appka beží proti simulovanému náramku – vhodné na odladenie UI, nie na merania.
+
+### 5. Nahratie `.rpk` do náramku
+
+1. V AIoT IDE otvor `vela/`, build → `dist/sk.miband.navigator.debug.<verzia>.rpk`.
+   **Pri každom nahratí zvýš `versionCode`** v `manifest.json`, inak ho náramok ignoruje.
+2. Nahratie – jedna z možností (neoficiálne, overené komunitou):
+   - **Mi Fitness skrytý debug panel** (cez ADB, telefón pripojený káblom):
+     ```bash
+     adb shell am start -n com.xiaomi.wearable/com.xiaomi.xms.wearable.ui.debug.ThirdAppDebugFragment
+     ```
+     Ak sa neotvorí (fragment sa nedá spustiť priamo), použi AIoT IDE → *Install to device* alebo alternatívy nižšie.
+   - **AstroBox** (open-source nástroj pre Xiaomi náramky) alebo **Notify for Xiaomi** – inštalácia `.rpk` cez ich vlastné BLE spojenie.
+     Pozor: počas toho odpoj Mi Fitness, dve appky naraz s náramkom nekomunikujú spoľahlivo.
+3. Ak náramok stránku `pages/spike` neotvorí sám po pripojení (`launchWearApp`), dočasne nastav `"entry": "pages/spike"`.
+
+### 6. Spustenie
+
+1. `android/` otvor v Android Studiu, telefón pripoj káblom, **Run**.
+2. V telefóne: **MiBand Navigator → Spike / diagnostika spojenia → Pripojiť**.
+3. Ak hlási `DISCONNECTED`, hoci je náramok v Mi Fitness pripojený, SDK vracia prázdny zoznam zariadení
+   (známy problém). Doplň `WEAR_NODE_ID` do `local.properties` (ID nájdeš v logu `adb logcat | findstr -i node`).
+
+### Chybové kódy
+
+| Kód | Kde | Význam |
+|---|---|---|
+| `1001`, `1006` | `send` na náramku | podpis alebo package `.rpk` ≠ APK |
+| `204` | `send` / `onclose` | telefónna appka nie je spojená |
+| `NO_PERMISSION` | telefón | používateľ neudelil `DEVICE_MANAGER` + `NOTIFY` |
+| `APP_NOT_INSTALLED` | telefón | `.rpk` nie je v náramku alebo má iný package |
+
+Správy drž pod **~1 KB** (limit z komunitných appiek). Spike zmeria skutočné maximum – podľa neho sa nastaví `FrameChunker`.
 
 ## Priebeh merania
 

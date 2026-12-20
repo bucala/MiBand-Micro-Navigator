@@ -1,0 +1,10 @@
+# Podpisové kľúče – nikdy do gitu
+keys/
+*.jks
+*.keystore
+*.p12
+vela/sign/
+# Vela build
+vela/dist/
+vela/build/
+vela/node_modules/
