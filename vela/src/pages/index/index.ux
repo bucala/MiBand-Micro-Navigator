@@ -9,6 +9,7 @@
       <text class="arrow-street" if="{{street}}">{{street}}</text>
       <text class="arrow-foot">{{rem}}  ·  {{eta}}</text>
       <text class="link-dot {{linkOk ? 'ok' : 'bad'}}">●</text>
+      <text class="demo-tag" if="{{demo}}">DEMO</text>
     </div>
 
     <!-- ===== Režim A: mapový (landscape, otočený o 90°) ===== -->
@@ -27,6 +28,7 @@
       <!-- Mapa: obrázok už otočený v telefóne (192×318). Double-buffer: striedame 2 súbory. -->
       <image class="{{panelInImage ? 'map-full' : 'map-img'}}" src="{{mapSrc}}" if="{{mapSrc}}"></image>
       <text class="map-wait" else>Čakám na mapu…</text>
+      <text class="demo-tag" if="{{demo}}">DEMO</text>
     </div>
   </div>
 </template>
@@ -38,10 +40,12 @@ import vibrator from '@system.vibrator'
 import device from '@system.device'
 import brightness from '@system.brightness'
 import { FrameAssembler, msg, remapDrag } from '../../common/protocol.js'
+import { DemoPlayer, DEMO_STEP_MS, DEMO_START_DELAY_MS } from '../../common/demo.js'
 
 const TAP_MS = 300          // dvojklik → recenter
 const DRAG_MIN_PX = 12      // menší pohyb = ťuk
 const ROT = 90              // otočenie landscape pohľadu (musí sedieť s FrameRequest.rotateForBand)
+const DEMO_USER_HOLD_MS = 10000 // po geste používateľa demo 10 s nemení režim
 
 export default {
   private: {
@@ -56,6 +60,7 @@ export default {
     lastErr: 0,
     mapSrc: '',
     panelInImage: false,    // fallback, ak transform: rotate na danom FW nefunguje
+    demo: false,            // bez telefónu prehráva ukážkovú túru (common/demo.js)
   },
 
   conn: null,
@@ -63,18 +68,25 @@ export default {
   buf: 0,
   touch: null,
   lastTap: 0,
+  player: null,
+  demoStartTimer: null,
+  demoTimer: null,
+  userHoldUntil: 0,
 
   onInit() {
     this.asm = new FrameAssembler()
     this.conn = interconnect.instance()
-    this.conn.onopen = () => { this.linkOk = true; this.hello() }
+    this.conn.onopen = () => { this.linkOk = true; this.stopDemo(); this.hello() }
     this.conn.onclose = () => { this.linkOk = false }
     this.conn.onerror = () => { this.linkOk = false }
     this.conn.onmessage = (e) => this.onMessage(e)
     this.checkLink(() => this.hello())
+    // Telefón sa neozval → demo (emulátor, náramok bez spárovanej appky)
+    this.demoStartTimer = setTimeout(() => { if (!this.linkOk) this.startDemo() }, DEMO_START_DELAY_MS)
   },
 
   onShow() {
+    if (this.demo) this.runDemoTimer()
     this.send(msg('vis', { on: true }))
     this.keepScreen(this.mode === 'map')
   },
@@ -83,10 +95,48 @@ export default {
     // Telefón prestane renderovať mapu → šetrí BLE aj batériu oboch zariadení
     this.send(msg('vis', { on: false }))
     this.keepScreen(false)
+    this.pauseDemoTimer()
   },
 
   onDestroy() {
     this.keepScreen(false)
+    clearTimeout(this.demoStartTimer)
+    this.pauseDemoTimer()
+  },
+
+  // ---------- demo režim ----------
+
+  startDemo() {
+    this.player = new DemoPlayer()
+    this.demo = true
+    this.demoTick()
+    this.runDemoTimer()
+  },
+
+  stopDemo() {
+    clearTimeout(this.demoStartTimer)
+    this.pauseDemoTimer()
+    if (!this.demo) return
+    this.demo = false
+    this.mapSrc = ''
+    this.dist = '--'; this.street = ''; this.rem = ''; this.eta = ''; this.off = false; this.dir = 'straight'
+  },
+
+  runDemoTimer() {
+    this.pauseDemoTimer()
+    this.demoTimer = setInterval(() => this.demoTick(), DEMO_STEP_MS)
+  },
+
+  pauseDemoTimer() {
+    if (this.demoTimer) { clearInterval(this.demoTimer); this.demoTimer = null }
+  },
+
+  demoTick() {
+    const p = this.player.next()
+    // používateľ práve skúša gestá → nemeníme mu režim pod rukami
+    if (Date.now() < this.userHoldUntil) p.m = this.mode
+    this.onNav(p)
+    if (this.mode === 'map' && !this.mapSrc) this.mapSrc = this.player.map()
   },
 
   // ---------- komunikácia ----------
@@ -125,6 +175,7 @@ export default {
     let m = e && e.data
     if (typeof m === 'string') { try { m = JSON.parse(m) } catch (err) { return } }
     if (!m || !m.t) return
+    if (this.demo) this.stopDemo() // prišli skutočné dáta z telefónu
     switch (m.t) {
       case 'nav': return this.onNav(m)
       case 'fb': return this.asm.begin(m)
@@ -170,6 +221,7 @@ export default {
   setMode(mode, notifyPhone) {
     this.mode = mode
     this.keepScreen(mode === 'map')
+    if (this.demo && mode === 'map' && !this.mapSrc) this.mapSrc = this.player.map()
     if (notifyPhone) this.send(msg('mode', { m: mode }))
   },
 
@@ -197,10 +249,12 @@ export default {
     const dX = t.clientX - s.x
     const dY = t.clientY - s.y
     if (Math.abs(dX) < DRAG_MIN_PX && Math.abs(dY) < DRAG_MIN_PX) return // ťuk – rieši onTap
+    this.userHoldUntil = Date.now() + DEMO_USER_HOLD_MS
 
     if (this.mode === 'map') {
       // Posun mapy: pošleme ťah v súradniciach landscape pohľadu, telefón pregeneruje výrez.
       const d = remapDrag(dX, dY, ROT)
+      if (this.demo) { this.mapSrc = this.player.pan(d.dx); return }
       this.send(msg('pan', { dx: Math.round(d.dx), dy: Math.round(d.dy) }))
     } else if (Math.abs(dY) > Math.abs(dX) && dY < 0) {
       // Šípkový režim: swipe hore = prepni na mapu
@@ -210,10 +264,14 @@ export default {
 
   onTap() {
     const now = Date.now()
+    this.userHoldUntil = now + DEMO_USER_HOLD_MS
     if (now - this.lastTap < TAP_MS) {
       this.lastTap = 0
       // Dvojklik: v mape recenter, v šípkovom režime nič
-      if (this.mode === 'map') this.send(msg('recenter'))
+      if (this.mode === 'map') {
+        if (this.demo) this.mapSrc = this.player.recenter()
+        else this.send(msg('recenter'))
+      }
       return
     }
     this.lastTap = now
@@ -248,6 +306,7 @@ export default {
 .warn { color: #ff5040; }
 .link-dot { position: absolute; top: 12px; right: 12px; font-size: 14px; }
 .ok { color: #2ecc71; }
+.demo-tag { position: absolute; top: 8px; left: 10px; font-size: 14px; color: #f1c40f; font-weight: bold; }
 .bad { color: #ff5040; }
 
 /* ---------- mapový režim (landscape otočený o 90° v smere hodín) ---------- */

@@ -108,6 +108,12 @@ powershell -ExecutionPolicy Bypass -File tools\deploy-band.ps1 -Target Emulator
 
 Ak náramok stránku `pages/spike` neotvorí sám po pripojení (`launchWearApp`), dočasne nastav `"entry": "pages/spike"`.
 
+**Demo režim:** ak sa telefón do 4 s neozve (emulátor, náramok bez telefónnej appky), náramok sám prehráva
+ukážkovú túru (`vela/src/common/demo.js`): všetky šípky, „mimo trasy“, cieľ a mapový režim s ukážkovou mapou.
+Vľavo hore svieti žlté **DEMO**. Gestá fungujú: swipe hore = mapa, ťah v mape = iný výrez, dvojklik = späť na polohu,
+ťuk = šípky (po geste demo 10 s nemení režim). Po pripojení telefónu sa demo samo vypne.
+V AIoT IDE stačí **Debug**, náš skript netreba.
+
 **AIoT IDE je po čínsky?** `Ctrl+Shift+P` → napíš `Configure Display Language` (alebo `配置显示语言`) → `English`
 → reštart. Ak angličtina v zozname nie je, v `%USERPROFILE%\.aiot-ide\argv.json` nastav `"locale": "en"`.
 
