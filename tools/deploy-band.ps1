@@ -60,11 +60,16 @@ function Invoke-Adb {
 # ---------- zariadenie ----------
 $devices = & $Adb devices | Select-Object -Skip 1 | Where-Object { $_ -match "\tdevice$" } | ForEach-Object { ($_ -split "\t")[0] }
 if (-not $Serial) {
-  if ($Target -eq "Emulator") { $Serial = $devices | Where-Object { $_ -like "emulator-*" } | Select-Object -First 1 }
-  else { $Serial = $devices | Where-Object { $_ -notlike "emulator-*" } | Select-Object -First 1 }
+  # Vela emulátor sa v adb ukáže ako emulator-55xx alebo 127.0.0.1:port / localhost:port
+  $isEmu = { param($d) $d -like "emulator-*" -or $d -match '^(127\.0\.0\.1|localhost):\d+$' }
+  if ($Target -eq "Emulator") { $Serial = $devices | Where-Object { & $isEmu $_ } | Select-Object -First 1 }
+  else { $Serial = $devices | Where-Object { -not (& $isEmu $_) } | Select-Object -First 1 }
 }
 if (-not $Serial) {
-  if ($Target -eq "Emulator") { throw "Nebeží Vela emulátor. Spusti ho v AIoT IDE." }
+  if ($Target -eq "Emulator") {
+    Write-Host "    adb vidí: $(if ($devices) { $devices -join ', ' } else { '(nič)' })"
+    throw "Nebeží Vela emulátor (alebo ho adb nevidí). Spusti ho v AIoT IDE; ak beží, skús 'adb connect 127.0.0.1:5555' alebo -Serial <meno z 'adb devices'>."
+  }
   throw "Telefón nie je pripojený cez ADB. Zapni Ladenie USB, pripoj kábel a na telefóne povoľ tento počítač."
 }
 $script:AdbArgs = @("-s", $Serial)
