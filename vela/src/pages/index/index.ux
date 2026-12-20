@@ -1,0 +1,270 @@
+<template>
+  <!-- Koreň: fyzicky portrait displej (Mi Band 9: 192×490). Landscape režim je "virtuálny" – otočený obsah. -->
+  <div class="root" ontouchstart="onTouchStart" ontouchend="onTouchEnd" onclick="onTap">
+
+    <!-- ===== Režim B: šípkový (portrait, čierne pozadie = AMOLED úspora) ===== -->
+    <div if="{{mode === 'arrow'}}" class="arrow-mode">
+      <image class="arrow-img" src="/common/arrows/{{dir}}.png"></image>
+      <text class="arrow-dist {{off ? 'warn' : ''}}">{{off ? 'MIMO TRASY' : dist}}</text>
+      <text class="arrow-street" if="{{street}}">{{street}}</text>
+      <text class="arrow-foot">{{rem}}  ·  {{eta}}</text>
+      <text class="link-dot {{linkOk ? 'ok' : 'bad'}}">●</text>
+    </div>
+
+    <!-- ===== Režim A: mapový (landscape, otočený o 90°) ===== -->
+    <div elif="{{mode === 'map'}}" class="map-mode">
+      <!-- Panel manévru: v landscape vľavo (35 %), na fyzickom displeji hore (171 px).
+           Box má landscape rozmery 171×192 a je otočený okolo stredu → text číta používateľ "naležato". -->
+      <div class="panel-slot" if="{{!panelInImage}}">
+        <div class="panel-rot">
+          <image class="panel-arrow" src="/common/arrows/{{dir}}.png"></image>
+          <div class="panel-texts">
+            <text class="panel-dist {{off ? 'warn' : ''}}">{{off ? 'MIMO' : dist}}</text>
+            <text class="panel-street">{{street}}</text>
+          </div>
+        </div>
+      </div>
+      <!-- Mapa: obrázok už otočený v telefóne (192×318). Double-buffer: striedame 2 súbory. -->
+      <image class="{{panelInImage ? 'map-full' : 'map-img'}}" src="{{mapSrc}}" if="{{mapSrc}}"></image>
+      <text class="map-wait" else>Čakám na mapu…</text>
+    </div>
+  </div>
+</template>
+
+<script>
+import interconnect from '@system.interconnect'
+import file from '@system.file'
+import vibrator from '@system.vibrator'
+import device from '@system.device'
+import brightness from '@system.brightness'
+import { FrameAssembler, msg, remapDrag } from '../../common/protocol.js'
+
+const TAP_MS = 300          // dvojklik → recenter
+const DRAG_MIN_PX = 12      // menší pohyb = ťuk
+const ROT = 90              // otočenie landscape pohľadu (musí sedieť s FrameRequest.rotateForBand)
+
+export default {
+  private: {
+    mode: 'arrow',          // 'arrow' | 'map'
+    dir: 'straight',
+    dist: '--',
+    street: '',
+    rem: '',
+    eta: '',
+    off: false,
+    linkOk: false,
+    mapSrc: '',
+    panelInImage: false,    // fallback, ak transform: rotate na danom FW nefunguje
+  },
+
+  conn: null,
+  asm: null,
+  buf: 0,
+  touch: null,
+  lastTap: 0,
+
+  onInit() {
+    this.asm = new FrameAssembler()
+    this.conn = interconnect.instance()
+    this.conn.onopen = () => { this.linkOk = true; this.hello() }
+    this.conn.onclose = () => { this.linkOk = false }
+    this.conn.onerror = () => { this.linkOk = false }
+    this.conn.onmessage = (e) => this.onMessage(e)
+    this.conn.getReadyState({
+      success: (d) => { if (d.status === 1) { this.linkOk = true; this.hello() } },
+    })
+  },
+
+  onShow() {
+    this.send(msg('vis', { on: true }))
+    this.keepScreen(this.mode === 'map')
+  },
+
+  onHide() {
+    // Telefón prestane renderovať mapu → šetrí BLE aj batériu oboch zariadení
+    this.send(msg('vis', { on: false }))
+    this.keepScreen(false)
+  },
+
+  onDestroy() {
+    this.keepScreen(false)
+  },
+
+  // ---------- komunikácia ----------
+
+  hello() {
+    device.getInfo({
+      success: (i) => this.send(msg('hi', {
+        ver: '0.1.0', w: i.screenWidth, h: i.screenHeight,
+        caps: ['jpg', 'png', 'rot'],
+      })),
+      fail: () => this.send(msg('hi', { ver: '0.1.0', w: 192, h: 490, caps: ['jpg', 'png'] })),
+    })
+  },
+
+  send(obj) {
+    if (!this.conn) return
+    this.conn.send({ data: obj, fail: () => { this.linkOk = false } })
+  },
+
+  onMessage(e) {
+    let m = e && e.data
+    if (typeof m === 'string') { try { m = JSON.parse(m) } catch (err) { return } }
+    if (!m || !m.t) return
+    switch (m.t) {
+      case 'nav': return this.onNav(m)
+      case 'fb': return this.asm.begin(m)
+      case 'fc': return this.asm.chunk(m)
+      case 'fe': return this.onFrameEnd(m)
+      case 'vib': return this.vibrate(m.p)
+      case 'cfg':
+        if (m.panelInImage !== undefined) this.panelInImage = !!m.panelInImage
+        return
+    }
+  },
+
+  onNav(m) {
+    if (m.m && m.m !== this.mode) this.setMode(m.m, false)
+    this.dir = m.dir || 'straight'
+    this.dist = m.dist || ''
+    this.street = m.st || ''
+    this.rem = m.rem || ''
+    this.eta = m.eta || ''
+    this.off = !!m.off
+    if (m.vib) this.vibrate(m.off ? 'long' : 'short')
+  },
+
+  onFrameEnd(m) {
+    const r = this.asm.end(m)
+    if (!r.ok) { this.send(msg('ack', { id: r.id, ok: false, miss: r.missing })); return }
+    // Double buffering: zapisujeme do súboru, ktorý sa práve nezobrazuje → žiadne blikanie
+    this.buf = 1 - this.buf
+    const uri = 'internal://files/map' + this.buf + '.' + (r.meta.fmt || 'jpg')
+    file.writeArrayBuffer({
+      uri,
+      buffer: r.bytes,
+      success: () => {
+        this.mapSrc = uri
+        this.send(msg('ack', { id: r.id, ok: true }))
+      },
+      fail: () => this.send(msg('ack', { id: r.id, ok: false, miss: [] })),
+    })
+  },
+
+  // ---------- režimy ----------
+
+  setMode(mode, notifyPhone) {
+    this.mode = mode
+    this.keepScreen(mode === 'map')
+    if (notifyPhone) this.send(msg('mode', { m: mode }))
+  },
+
+  keepScreen(on) {
+    // Mapový režim: displej svieti (používateľ sa pozerá); šípkový: nechaj systém zhasnúť, budí vibrácia.
+    if (brightness && brightness.setKeepScreenOn) brightness.setKeepScreenOn({ keepScreenOn: on })
+  },
+
+  vibrate(kind) {
+    vibrator.vibrate({ mode: kind === 'long' ? 'long' : 'short' })
+  },
+
+  // ---------- gestá ----------
+
+  onTouchStart(e) {
+    const t = e.touches && e.touches[0]
+    if (t) this.touch = { x: t.clientX, y: t.clientY, at: Date.now() }
+  },
+
+  onTouchEnd(e) {
+    const s = this.touch
+    this.touch = null
+    const t = e.changedTouches && e.changedTouches[0]
+    if (!s || !t) return
+    const dX = t.clientX - s.x
+    const dY = t.clientY - s.y
+    if (Math.abs(dX) < DRAG_MIN_PX && Math.abs(dY) < DRAG_MIN_PX) return // ťuk – rieši onTap
+
+    if (this.mode === 'map') {
+      // Posun mapy: pošleme ťah v súradniciach landscape pohľadu, telefón pregeneruje výrez.
+      const d = remapDrag(dX, dY, ROT)
+      this.send(msg('pan', { dx: Math.round(d.dx), dy: Math.round(d.dy) }))
+    } else if (Math.abs(dY) > Math.abs(dX) && dY < 0) {
+      // Šípkový režim: swipe hore = prepni na mapu
+      this.setMode('map', true)
+    }
+  },
+
+  onTap() {
+    const now = Date.now()
+    if (now - this.lastTap < TAP_MS) {
+      this.lastTap = 0
+      // Dvojklik: v mape recenter, v šípkovom režime nič
+      if (this.mode === 'map') this.send(msg('recenter'))
+      return
+    }
+    this.lastTap = now
+    // Dlhší odstup → jednoduchý ťuk v mape po chvíli prepne späť na šípky (nechceme reagovať pri dvojkliku)
+    setTimeout(() => {
+      if (this.lastTap === now && this.mode === 'map') this.setMode('arrow', true)
+    }, TAP_MS + 20)
+  },
+}
+</script>
+
+<style>
+.root {
+  width: 192px;
+  height: 490px;
+  background-color: #000000;
+  flex-direction: column;
+}
+
+/* ---------- šípkový režim ---------- */
+.arrow-mode {
+  width: 192px;
+  height: 490px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.arrow-img { width: 150px; height: 150px; }
+.arrow-dist { font-size: 56px; color: #ffffff; font-weight: bold; margin-top: 16px; }
+.arrow-street { font-size: 22px; color: #bbbbbb; margin-top: 8px; text-align: center; width: 180px; lines: 2; }
+.arrow-foot { font-size: 20px; color: #888888; margin-top: 24px; }
+.warn { color: #ff5040; }
+.link-dot { position: absolute; top: 12px; right: 12px; font-size: 14px; }
+.ok { color: #2ecc71; }
+.bad { color: #ff5040; }
+
+/* ---------- mapový režim (landscape otočený o 90° v smere hodín) ---------- */
+.map-mode {
+  width: 192px;
+  height: 490px;
+  flex-direction: column;
+}
+.panel-slot {
+  width: 192px;
+  height: 171px;           /* 35 % z 490 */
+  background-color: #111418;
+}
+.panel-rot {
+  /* landscape box 171×192, vycentrovaný v slote 192×171 a otočený okolo stredu */
+  position: absolute;
+  left: 10px;              /* (192-171)/2 */
+  top: -11px;              /* (171-192)/2 */
+  width: 171px;
+  height: 192px;
+  transform: rotate(90deg);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.panel-arrow { width: 84px; height: 84px; }
+.panel-texts { flex-direction: column; align-items: center; }
+.panel-dist { font-size: 40px; color: #ffffff; font-weight: bold; }
+.panel-street { font-size: 18px; color: #c8c8c8; width: 160px; text-align: center; lines: 1; text-overflow: ellipsis; }
+
+.map-img { width: 192px; height: 319px; object-fit: cover; }
+.map-full { width: 192px; height: 490px; object-fit: cover; }
+.map-wait { width: 192px; height: 319px; text-align: center; color: #666666; font-size: 18px; }
+</style>

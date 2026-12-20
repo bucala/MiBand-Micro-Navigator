@@ -1,0 +1,29 @@
+{
+  "package": "sk.miband.navigator",
+  "name": "Navigator",
+  "versionName": "0.1.0",
+  "versionCode": 1,
+  "minAPILevel": 1,
+  "deviceTypeList": ["watch"],
+  "icon": "/common/arrows/straight.png",
+  "features": [
+    { "name": "system.interconnect" },
+    { "name": "system.file" },
+    { "name": "system.vibrator" },
+    { "name": "system.device" },
+    { "name": "system.brightness" },
+    { "name": "system.router" }
+  ],
+  "config": {
+    "designWidth": 192
+  },
+  "router": {
+    "entry": "pages/index",
+    "pages": {
+      "pages/index": { "component": "index" }
+    }
+  },
+  "display": {
+    "backgroundColor": "#000000"
+  }
+}

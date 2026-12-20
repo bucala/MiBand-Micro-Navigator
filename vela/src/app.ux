@@ -1,0 +1,10 @@
+<script>
+/**
+ * MiBand Micro Navigator – Vela Quick App (pasívne zobrazovadlo).
+ * Všetka logika (GPS, trasa, mapy) je v telefóne; tu len príjem paketov, vykreslenie a gestá.
+ */
+export default {
+  onCreate() {},
+  onDestroy() {},
+}
+</script>
