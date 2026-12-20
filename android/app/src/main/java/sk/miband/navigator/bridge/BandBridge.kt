@@ -20,6 +20,8 @@ enum class LinkState { DISCONNECTED, NO_PERMISSION, APP_NOT_INSTALLED, CONNECTED
 interface BandBridge {
     val state: StateFlow<LinkState>
     val commands: SharedFlow<BandCommand>
+    /** Surové správy z náramku (spike, ladenie). */
+    val raw: SharedFlow<String>
     suspend fun connect()
     suspend fun send(json: String): Boolean
     fun close()
@@ -60,9 +62,15 @@ object BandMessageParser {
  * Volania SDK sú zabalené v reflexii-free adaptéri [WearSdk], aby sa dal modul skompilovať aj bez .aar
  * (stub v debug flavore) – reálnu implementáciu doplň po pridaní knižnice.
  */
-class XiaomiWearBridge(private val ctx: Context, private val sdk: WearSdk) : BandBridge {
+class XiaomiWearBridge(
+    private val ctx: Context,
+    private val sdk: WearSdk,
+    /** Stránka Vela appky, ktorá sa otvorí na náramku po pripojení (spike: "/pages/spike"). */
+    private val launchPage: String = "/pages/index",
+) : BandBridge {
     override val state = MutableStateFlow(LinkState.DISCONNECTED)
     override val commands = MutableSharedFlow<BandCommand>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    override val raw = MutableSharedFlow<String>(extraBufferCapacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private var nodeId: String? = null
 
     override suspend fun connect() {
@@ -72,8 +80,11 @@ class XiaomiWearBridge(private val ctx: Context, private val sdk: WearSdk) : Ban
         }
         if (!sdk.isWearAppInstalled(node)) { state.value = LinkState.APP_NOT_INSTALLED; return }
         nodeId = node
+        sdk.launchWearApp(node, launchPage) // otvorí appku na náramku (ak to SDK/FW dovolí)
         sdk.addMessageListener(node) { bytes ->
-            BandMessageParser.parse(bytes.decodeToString())?.let { commands.tryEmit(it) }
+            val text = bytes.decodeToString()
+            raw.tryEmit(text)
+            BandMessageParser.parse(text)?.let { commands.tryEmit(it) }
         }
         sdk.onConnectionChanged(node) { connected ->
             state.value = if (connected) LinkState.CONNECTED else LinkState.DISCONNECTED

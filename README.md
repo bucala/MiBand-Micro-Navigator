@@ -4,7 +4,8 @@
 
 <br>
 
-![Stav](https://img.shields.io/badge/stav-návrh_%2B_kostra-orange)
+[![CI](https://github.com/bucala/MiBand-Micro-Navigator/actions/workflows/ci.yml/badge.svg)](https://github.com/bucala/MiBand-Micro-Navigator/actions/workflows/ci.yml)
+![Stav](https://img.shields.io/badge/stav-spike_(krok_0)-orange)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin&logoColor=white)
 ![Xiaomi Vela](https://img.shields.io/badge/Xiaomi_Vela-Quick_App-FF6900?logo=xiaomi&logoColor=white)
@@ -238,22 +239,26 @@ MiBand-Micro-Navigator/
 ├── 📁 docs/
 │   ├── ARCHITECTURE.md        architektúra, batéria, roadmap, riziká
 │   ├── PROTOCOL.md            protokol MBN v1
+│   ├── SPIKE.md               krok 0: meranie spojenia s náramkom
 │   └── images/                mockupy + generate.py
 ├── 📁 android/
 │   ├── core/                  🧪 čistý Kotlin (testovaný)
 │   │   ├── geo/               WebMercator, GeoMath
 │   │   ├── nav/               Route, NavigationEngine, TurnDir
-│   │   └── protocol/          NavPacket, FrameChunker, BandCommand
+│   │   ├── protocol/          NavPacket, FrameChunker, BandCommand
+│   │   └── spike/             merací protokol, SizeProbe, štatistiky, odporúčanie
 │   └── app/                   🤖 Android
 │       ├── data/              tiles/ · routing/ · gpx/
 │       ├── imaging/           MapTilePipeline
 │       ├── bridge/            XiaomiWearBridge, FrameScheduler
 │       ├── service/           NavigationService (foreground)
 │       ├── fallback/          GoogleMapsNotificationListener
+│       ├── spike/             SpikeActivity, SpikeRunner (krok 0)
 │       └── ui/                Compose obrazovky
 └── 📁 vela/                   ⌚ Xiaomi Vela Quick App
     ├── src/manifest.json
     ├── src/pages/index/index.ux
+    ├── src/pages/spike/index.ux   meracia stránka (krok 0)
     ├── src/common/protocol.js
     ├── src/common/arrows/*.png
     └── test/protocol.test.mjs
@@ -342,7 +347,8 @@ flowchart LR
 - [x] Architektúra a špecifikácia protokolu
 - [x] Jadro: Web Mercator, navigačný engine, kódovanie protokolu (+ unit testy)
 - [x] Kostra Android aplikácie a Vela appky
-- [ ] **0 – Spike:** spojenie s náramkom, správa tam a späť, meranie priepustnosti BLE
+- [x] **0 – Spike – kód:** diagnostická obrazovka, meracia stránka na náramku, simulovaný náramok ([SPIKE.md](docs/SPIKE.md))
+- [ ] **0 – Spike – meranie** na reálnom Mi Band 9/10 a vyplnenie výsledkov
 - [ ] **1 – Šípkový prototyp** s GPX trasou
 - [ ] **2 – Plánovanie trás** cez Mapy.com
 - [ ] **3 – Mapový režim** s posúvaním mapy
@@ -356,8 +362,9 @@ flowchart LR
 
 | Časť | Stav |
 |---|---|
-| `android/core` | ✅ kompiluje sa, 4/4 testy prechádzajú |
-| `vela/src/common/protocol.js` | ✅ test v Node prechádza |
+| `android/core` | ✅ kompiluje sa, 7/7 testov prechádza (aj v CI) |
+| `vela/src/common/protocol.js` | ✅ test v Node prechádza (aj v CI) |
+| Spike (krok 0) | 🟡 kód pripravený, čaká na meranie s náramkom a Xiaomi Wear SDK |
 | `android/app` | 🟡 kostra, zatiaľ neskompilovaná (chýba Xiaomi Wear SDK a UI) |
 | `vela` appka | 🟡 kostra, zatiaľ nespustená na náramku |
 
@@ -374,6 +381,7 @@ flowchart LR
 |---|---|
 | 🏛️ [ARCHITECTURE.md](docs/ARCHITECTURE.md) | architektúra, balíky, knižnice, pipeline, Vela, batéria, roadmap, riziká |
 | 📡 [PROTOCOL.md](docs/PROTOCOL.md) | presný formát správ telefón ⇄ náramok |
+| 🧪 [SPIKE.md](docs/SPIKE.md) | krok 0: ako zmerať spojenie s náramkom, tabuľka výsledkov, rozhodovacie pravidlá |
 | ⌚ [vela/README.md](vela/README.md) | appka pre náramok a čo treba overiť na firmvéri |
 
 ---

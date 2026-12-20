@@ -1,0 +1,130 @@
+<template>
+  <!-- Spike (krok 0): meracia stránka. Odpovedá na sp_* správy z SpikeActivity a testuje veci závislé od FW. -->
+  <div class="root">
+    <text class="title">SPIKE</text>
+    <text class="row {{linkOk ? 'ok' : 'bad'}}">link: {{linkOk ? 'OK' : '—'}}</text>
+    <text class="row">msg: {{msgs}}  ({{kb}} KB)</text>
+    <text class="row">last: {{lastType}}</text>
+    <text class="row">bg: {{bgGot}}  gap {{bgGap}} s</text>
+    <text class="row">img: {{imgInfo}}</text>
+    <text class="row err" if="{{err}}">{{err}}</text>
+
+    <!-- Test 6: zobrazenie prijatého obrázka (writeArrayBuffer + <image>) -->
+    <image class="img" src="{{imgSrc}}" if="{{imgSrc}}"></image>
+
+    <!-- Test 7: CSS transform – text musí byť otočený o 90° -->
+    <div class="rot-slot"><text class="rot">ROT 90°</text></div>
+
+    <!-- Test 8: gestá – ťahaj tu, vrátane swipe doprava (systémové „späť“?) -->
+    <div class="pad" ontouchstart="ts" ontouchend="te" onswipe="sw">
+      <text class="row">{{touch}}</text>
+    </div>
+  </div>
+</template>
+
+<script>
+import interconnect from '@system.interconnect'
+import file from '@system.file'
+import { FrameAssembler } from '../../common/protocol.js'
+
+export default {
+  private: {
+    linkOk: false, msgs: 0, kb: 0, lastType: '-', err: '',
+    bgGot: 0, bgGap: 0, imgInfo: '-', imgSrc: '', touch: 'ťahaj tu',
+  },
+  conn: null, asm: null, bytes: 0, blk: null, bgLast: 0, bgMaxGap: 0, buf: 0, t: null,
+
+  onInit() {
+    this.asm = new FrameAssembler()
+    this.conn = interconnect.instance()
+    this.conn.onopen = () => { this.linkOk = true }
+    this.conn.onclose = () => { this.linkOk = false }
+    this.conn.onerror = (e) => { this.linkOk = false; this.err = 'err ' + JSON.stringify(e) }
+    this.conn.onmessage = (e) => this.onMsg(e)
+    this.conn.getReadyState({ success: (d) => { this.linkOk = d.status === 1 } })
+  },
+
+  reply(o) {
+    o.v = 1
+    this.conn.send({ data: o, fail: (e) => { this.err = 'send ' + JSON.stringify(e) } })
+  },
+
+  onMsg(e) {
+    const raw = e && e.data
+    // zaznamenáme typ payloadu – jedna z otázok spiku (string vs. objekt)
+    let m = raw
+    let len = 0
+    if (typeof raw === 'string') { len = raw.length; try { m = JSON.parse(raw) } catch (x) { this.err = 'json'; return } }
+    else { len = JSON.stringify(raw).length }
+    this.msgs++
+    this.bytes += len
+    this.kb = Math.round(this.bytes / 1024)
+    this.lastType = (m.t || '?') + ' ' + (typeof raw)
+    const now = Date.now()
+    switch (m.t) {
+      case 'sp_ping': return this.reply({ t: 'sp_pong', id: m.id, t0: m.t0 })
+      case 'sp_echo': return this.reply({ t: 'sp_echo_ack', id: m.id, len })
+      case 'sp_blk':
+        if (!this.blk || this.blk.id !== m.id) this.blk = { id: m.id, got: 0, bytes: 0, t0: now }
+        this.blk.got++; this.blk.bytes += len
+        return
+      case 'sp_end': {
+        const b = this.blk || { got: 0, bytes: 0, t0: now }
+        this.blk = null
+        return this.reply({ t: 'sp_end_ack', id: m.id, got: b.got, bytes: b.bytes, ms: now - b.t0 })
+      }
+      case 'sp_bg':
+        if (this.bgLast) this.bgMaxGap = Math.max(this.bgMaxGap, now - this.bgLast)
+        this.bgLast = now; this.bgGot++; this.bgGap = Math.round(this.bgMaxGap / 1000)
+        return
+      case 'sp_bg_q':
+        this.reply({ t: 'sp_bg_rep', id: m.id, got: this.bgGot, gap: this.bgMaxGap })
+        this.bgGot = 0; this.bgLast = 0; this.bgMaxGap = 0
+        return
+      case 'fb': return this.asm.begin(m)
+      case 'fc': return this.asm.chunk(m)
+      case 'fe': return this.onFrameEnd(m, now)
+    }
+  },
+
+  onFrameEnd(m, t0) {
+    const r = this.asm.end(m)
+    if (!r.ok) { this.reply({ t: 'ack', id: r.id, ok: false, miss: r.missing }); this.imgInfo = 'miss ' + r.missing.length; return }
+    this.buf = 1 - this.buf
+    const uri = 'internal://files/spike' + this.buf + '.jpg'
+    file.writeArrayBuffer({
+      uri, buffer: r.bytes,
+      success: () => {
+        this.imgSrc = uri
+        this.imgInfo = r.bytes.length + ' B, zápis ' + (Date.now() - t0) + ' ms'
+        this.reply({ t: 'ack', id: r.id, ok: true })
+      },
+      fail: (d, code) => {
+        this.err = 'write ' + code
+        this.reply({ t: 'ack', id: r.id, ok: false, miss: [] })
+      },
+    })
+  },
+
+  ts(e) { const t = e.touches && e.touches[0]; if (t) this.t = { x: t.clientX, y: t.clientY } },
+  te(e) {
+    const t = e.changedTouches && e.changedTouches[0]
+    if (this.t && t) this.touch = 'drag dx ' + Math.round(t.clientX - this.t.x) + ' dy ' + Math.round(t.clientY - this.t.y)
+    this.t = null
+  },
+  sw(e) { this.touch = 'swipe ' + (e && e.direction) },
+}
+</script>
+
+<style>
+.root { width: 192px; height: 490px; flex-direction: column; align-items: center; background-color: #000000; }
+.title { font-size: 22px; color: #ff9800; margin-top: 18px; font-weight: bold; }
+.row { font-size: 15px; color: #dddddd; width: 176px; text-align: center; }
+.ok { color: #2ecc71; }
+.bad { color: #ff5040; }
+.err { color: #ff5040; }
+.img { width: 96px; height: 159px; margin-top: 4px; }
+.rot-slot { width: 120px; height: 40px; justify-content: center; align-items: center; margin-top: 4px; }
+.rot { font-size: 14px; color: #00aaff; transform: rotate(90deg); }
+.pad { width: 176px; height: 60px; background-color: #222831; justify-content: center; align-items: center; margin-top: 6px; border-radius: 12px; }
+</style>

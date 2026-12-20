@@ -26,6 +26,12 @@ android {
     buildFeatures { buildConfig = true; compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+
+    // Reálna implementácia Xiaomi Wear SDK sa kompiluje len ak je .aar v app/libs/
+    // (inak beží aplikácia so simulovaným náramkom LoopbackWearSdk).
+    val hasXiaomiSdk = file("libs").listFiles()?.any { it.extension == "aar" } == true
+    sourceSets["main"].java.srcDirs(if (hasXiaomiSdk) listOf("src/xiaomi/java") else emptyList<String>())
+    defaultConfig.buildConfigField("boolean", "HAS_XIAOMI_SDK", hasXiaomiSdk.toString())
 }
 
 dependencies {
