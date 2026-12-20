@@ -28,7 +28,7 @@
       <!-- Mapa: obrázok už otočený v telefóne (192×318). Double-buffer: striedame 2 súbory. -->
       <image class="{{panelInImage ? 'map-full' : 'map-img'}}" src="{{mapSrc}}" if="{{mapSrc}}"></image>
       <text class="map-wait" else>Čakám na mapu…</text>
-      <text class="demo-tag" if="{{demo}}">DEMO</text>
+      <text class="demo-tag demo-tag-map" if="{{demo}}">DEMO</text>
     </div>
   </div>
 </template>
@@ -315,6 +315,7 @@ export default {
 .link-dot { position: absolute; top: 12px; right: 12px; font-size: 14px; }
 .ok { color: #2ecc71; }
 .demo-tag { position: absolute; top: 8px; left: 10px; font-size: 14px; color: #f1c40f; font-weight: bold; }
+.demo-tag-map { top: 460px; left: 8px; }  /* v mapovom režime dole nad mapou, nie cez panel */
 .bad { color: #ff5040; }
 
 /* ---------- mapový režim (landscape otočený o 90° v smere hodín) ---------- */
