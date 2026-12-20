@@ -7,7 +7,7 @@
  * na ktorej to autor overil – pri inej verzii sa môžu líšiť (chyba NoSuchMethodException).
  *
  * Použitie (app_process):
- *   LaunchFragment <apk[:split...]> [fragmentClass] [builderClass] [setClassMethod] [buildMethod]
+ *   LaunchFragment <apk[:split...]> [fragmentClass] [builderClass] [setClassMethod] [buildMethod] [hostActivity]
  *   LaunchFragment --find <apk[:split...]>   vypíše kandidátske triedy (keď sa mená v novej verzii zmenia)
  */
 import android.content.Intent;
@@ -26,6 +26,7 @@ public class LaunchFragment {
             String builderName = arg(args, 2, "com.xiaomi.fitness.baseui.common.FragmentParams$b");
             String setName = arg(args, 3, "e");
             String buildName = arg(args, 4, "b");
+            String hostActivity = arg(args, 5, "com.xiaomi.fitness.baseui.common.CommonBaseActivity");
             dalvik.system.PathClassLoader cl =
                 new dalvik.system.PathClassLoader(apkPath, ClassLoader.getSystemClassLoader());
             Class<?> builderClass = cl.loadClass(builderName);
@@ -35,7 +36,7 @@ public class LaunchFragment {
             Object fp = builderClass.getMethod(buildName).invoke(builder);
 
             Intent intent = new Intent();
-            intent.setClassName("com.xiaomi.wearable", "com.xiaomi.fitness.baseui.common.CommonBaseActivity");
+            intent.setClassName("com.xiaomi.wearable", hostActivity);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             intent.putExtra("fragment_param", (Parcelable) fp);
 

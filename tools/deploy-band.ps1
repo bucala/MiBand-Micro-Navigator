@@ -28,7 +28,9 @@ param(
   [switch]$Bump,
   [switch]$Uninstall,
   # Ak sa v novej verzii Mi Fitness zmenia (obfuskované) mená, zadaj ich podľa výpisu z --find:
-  [string]$FragmentClass = 'com.xiaomi.xms.wearable.ui.debug.ThirdAppDebugFragment',
+  # Prázdne = skúsi známe kombinácie (staršia aj 3.60.x verzia Mi Fitness), pozri $Candidates nižšie.
+  [string]$FragmentClass = '',
+  [string]$HostActivity = '',
   [string]$BuilderClass = 'com.xiaomi.fitness.baseui.common.FragmentParams$b',
   [string]$SetMethod = 'e',
   [string]$BuildMethod = 'b'
@@ -138,17 +140,39 @@ Invoke-Adb push $Rpk.FullName "/sdcard/Xiaomi-band/$RpkName" | Out-Null
 
 # ---------- skrytá stránka Mi Fitness ----------
 # všetky časti APK (base + splity), oddelené ':' pre PathClassLoader
-$apks = @(Invoke-Adb shell "pm path com.xiaomi.wearable" | Where-Object { $_ -match '^package:' } |
+$apks = @(Invoke-Adb shell "pm path com.xiaomi.wearable" | Where-Object { $_ -match '^package:' -and $_ -notmatch 'split_config\.' } |
           ForEach-Object { $_.Trim() -replace '^package:', '' })
 if (-not $apks) { throw "Medzinárodná Mi Fitness (com.xiaomi.wearable) nie je nainštalovaná." }
 $apk = $apks -join ':'
 $ver = (Invoke-Adb shell "dumpsys package com.xiaomi.wearable" | Where-Object { $_ -match 'versionName=' } | Select-Object -First 1)
 Write-Host "==> Mi Fitness $($ver.Trim()), APK častí: $($apks.Count)"
 Write-Host "==> Otváram Third App Support v Mi Fitness"
-$launchArgs = "'$FragmentClass' '$BuilderClass' '$SetMethod' '$BuildMethod'"
-$res = Invoke-Adb shell "CLASSPATH=$DeviceDex app_process / LaunchFragment $apk $launchArgs" | Out-String
-if ($res -notmatch "SUCCESS") {
-  Write-Host $res
+# (fragment, hostiteľská aktivita) – staršia Mi Fitness podľa oryonatan, potom kandidáti z 3.60.0i
+$Candidates = @(
+  @('com.xiaomi.xms.wearable.ui.debug.ThirdAppDebugFragment', 'com.xiaomi.fitness.baseui.common.CommonBaseActivity'),
+  @('com.xiaomi.fitness.devicesettings.base.cta.DeviceInstallAPPDebugFragment', 'com.xiaomi.fitness.devicesettings.base.CommonBaseActivity'),
+  @('com.xiaomi.fitness.devicesettings.base.cta.DeviceInstallAPPDebugFragment', 'com.xiaomi.fitness.baseui.common.CommonBaseActivity')
+)
+if ($FragmentClass) {
+  $host_ = $(if ($HostActivity) { $HostActivity } else { 'com.xiaomi.fitness.baseui.common.CommonBaseActivity' })
+  $Candidates = @(, @($FragmentClass, $host_))
+}
+$res = ""; $opened = $false
+foreach ($c in $Candidates) {
+  Write-Host "    skúšam $($c[0].Split('.')[-1]) v $($c[1])"
+  $launchArgs = "'$($c[0])' '$BuilderClass' '$SetMethod' '$BuildMethod' '$($c[1])'"
+  $res = Invoke-Adb shell "CLASSPATH=$DeviceDex app_process / LaunchFragment $apk $launchArgs" | Out-String
+  if ($res -match "SUCCESS") {
+    Start-Sleep -Seconds 4
+    # beží Mi Fitness naozaj v popredí? (aktivita mohla hneď spadnúť)
+    $top = Invoke-Adb shell "dumpsys activity activities" | Where-Object { $_ -match 'topResumedActivity|mResumedActivity' } | Select-Object -First 1
+    if ($top -match 'com\.xiaomi\.wearable') { $opened = $true; Write-Host "    otvorené: $($top.Trim())"; break }
+    Write-Host "    aktivita sa nezobrazila ($top)"
+  } else {
+    Write-Host ("    " + (($res -split "`n" | Where-Object { $_ -match 'ERROR|FAILED' } | Select-Object -First 1)))
+  }
+}
+if (-not $opened) {
   Write-Host "==> Hľadám v Mi Fitness kandidátske triedy (môže trvať ~30 s)..." -ForegroundColor Yellow
   $found = Invoke-Adb shell "CLASSPATH=$DeviceDex app_process / LaunchFragment --find $apk" | Out-String
   $out = Join-Path $Root "mifitness-classes.txt"
@@ -156,7 +180,7 @@ if ($res -notmatch "SUCCESS") {
   Write-Host $found
   throw "Stránku sa nepodarilo otvoriť. Výpis je v $out – pošli ho, doplním správne mená (-FragmentClass ...)."
 }
-Start-Sleep -Seconds 4
+
 
 # ---------- automatizácia UI ----------
 function Get-Ui {
@@ -178,18 +202,25 @@ function Tap($pattern) {
   return $true
 }
 
-Write-Host "==> Zadávam package $Pkg"
-if (-not (Tap "click to input package name")) { throw "Na stránke chýba tlačidlo 'click to input package name' – dokonči ručne na telefóne." }
-Tap "android.widget.EditText" | Out-Null
-Invoke-Adb shell "input text $Pkg" | Out-Null
-Start-Sleep -Milliseconds 500
-$typed = (Find-Node (Get-Ui) "android.widget.EditText").text
-if ($typed -ne $Pkg) {
-  # niektoré klávesnice vkladajú medzeru za bodku
-  Write-Warning "Klávesnica zapísala '$typed' namiesto '$Pkg'. Oprav text na telefóne, potom stlač Enter tu."
-  Read-Host | Out-Null
+function Show-Texts {
+  $t = (Get-Ui).SelectNodes("//node") | Where-Object { $_.text } | ForEach-Object { "      [" + $_.class.Split('.')[-1] + "] " + $_.text }
+  Write-Host "    Na obrazovke je:"; $t | ForEach-Object { Write-Host $_ }
 }
-if (-not (Tap "^(OK|Ok|确定|Potvrdiť)$")) { Write-Warning "Nenašiel som OK – ťukni ho ručne a stlač Enter."; Read-Host | Out-Null }
+function Wait-Manual($msg) { Write-Warning $msg; Show-Texts; Write-Host "    Dokonči krok ručne na telefóne a stlač Enter (alebo Ctrl+C)."; Read-Host | Out-Null }
+
+Write-Host "==> Zadávam package $Pkg"
+$ui = Get-Ui
+if (Find-Node $ui "click to input package name") { Tap "click to input package name" | Out-Null; $ui = Get-Ui }
+if (Find-Node $ui "android.widget.EditText") {
+  Tap "android.widget.EditText" | Out-Null
+  Invoke-Adb shell "input text $Pkg" | Out-Null
+  Start-Sleep -Milliseconds 500
+  $typed = (Find-Node (Get-Ui) "android.widget.EditText").text
+  if ($typed -ne $Pkg) { Wait-Manual "Pole obsahuje '$typed' namiesto '$Pkg' – oprav ho." }
+  Tap "^(OK|Ok|确定|Potvrdiť)$" | Out-Null
+} else {
+  Wait-Manual "Na stránke nevidím pole na package name. Ak ho tam nájdeš, zadaj $Pkg."
+}
 
 if ($Uninstall) {
   Write-Host "==> Odinštalujem starú verziu"
@@ -197,7 +228,9 @@ if ($Uninstall) {
   Start-Sleep -Seconds 5
 }
 Write-Host "==> install third app"
-if (-not (Tap "install third app")) { throw "Nenašiel som 'install third app'." }
+if (-not (Tap "(?i)^(?!.*uninstall).*install")) {
+  Wait-Manual "Nenašiel som tlačidlo na inštaláciu. Ťukni ho ručne – .rpk je v priečinku Xiaomi-band ako $RpkName."
+}
 
 Write-Host ""
 Write-Host "==> Na telefóne sa otvoril výber súborov (priečinok Xiaomi-band)." -ForegroundColor Green
