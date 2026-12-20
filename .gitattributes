@@ -1,0 +1,2 @@
+# Windows PowerShell 5.1 číta .ps1 bez BOM ako ANSI -> súbory sú UTF-8 s BOM, CRLF
+*.ps1 text eol=crlf

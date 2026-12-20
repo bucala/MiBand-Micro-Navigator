@@ -69,17 +69,53 @@ Bez SDK appka beží proti simulovanému náramku – vhodné na odladenie UI, n
 
 ### 5. Nahratie `.rpk` do náramku
 
-1. V AIoT IDE otvor `vela/`, build → `dist/sk.miband.navigator.debug.<verzia>.rpk`.
-   **Pri každom nahratí zvýš `versionCode`** v `manifest.json`, inak ho náramok ignoruje.
-2. Nahratie – jedna z možností (neoficiálne, overené komunitou):
-   - **Mi Fitness skrytý debug panel** (cez ADB, telefón pripojený káblom):
-     ```bash
-     adb shell am start -n com.xiaomi.wearable/com.xiaomi.xms.wearable.ui.debug.ThirdAppDebugFragment
-     ```
-     Ak sa neotvorí (fragment sa nedá spustiť priamo), použi AIoT IDE → *Install to device* alebo alternatívy nižšie.
-   - **AstroBox** (open-source nástroj pre Xiaomi náramky) alebo **Notify for Xiaomi** – inštalácia `.rpk` cez ich vlastné BLE spojenie.
-     Pozor: počas toho odpoj Mi Fitness, dve appky naraz s náramkom nekomunikujú spoľahlivo.
-3. Ak náramok stránku `pages/spike` neotvorí sám po pripojení (`launchWearApp`), dočasne nastav `"entry": "pages/spike"`.
+Build funguje aj bez IDE (`aiot-toolkit` z npm, overené v CI):
+
+```powershell
+cd vela
+npm install
+npm run build        # -> vela\dist\sk.miband.navigator.debug.<verzia>.rpk
+```
+
+Ak existuje `vela/sign/debug/` (z `make-signing.ps1`), toolkit ním `.rpk` podpíše; inak použije svoj predvolený kľúč
+(zobrazenie funguje, spojenie s APK nie).
+
+**Do náramku** – jeden príkaz (telefón pripojený káblom, Ladenie USB povolené):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\deploy-band.ps1 -Bump
+```
+
+Skript zvýši `versionCode`, zostaví `.rpk`, nahrá ho do telefónu, otvorí skrytú stránku **Third App Support**
+v Mi Fitness a vyplní package name. Ty už len v otvorenom výbere súborov ťukneš na `sk_miband_navigator.rpk`.
+Ak sa náramok drží starej verzie, pridaj `-Uninstall`.
+
+Postup je prevzatý z [oryonatan/xiaomi-band-development](https://github.com/oryonatan/xiaomi-band-development) (MIT).
+Stránka sa otvára cez `app_process` a obfuskované triedy Mi Fitness (`tools/band-launcher/LaunchFragment.java`) –
+po aktualizácii Mi Fitness sa to môže pokaziť. Záloha: **AstroBox** alebo **Notify for Xiaomi**.
+
+> ⚠ **Overené 20. 12. 2026: Mi Fitness 3.60.0i túto cestu zablokovala.** `ThirdAppDebugFragment` už neexistuje;
+> nástupca `com.xiaomi.fitness.devicesettings.base.cta.DeviceInstallAPPDebugFragment` je v aplikácii, ale obe
+> hostiteľské aktivity (`…baseui.common.CommonBaseActivity`, `…devicesettings.base.CommonBaseActivity`) majú
+> `exported=false` a Android ich zo shellu odmietne spustiť (`checkStartAnyActivityPermission`).
+> Skript to vypíše a skončí. Na 3.60.x treba iný spôsob inštalácie (emulátor, Gadgetbridge, staršia Mi Fitness).
+
+**Do emulátora** (bez náramku, rýchle ladenie rozloženia): v AIoT IDE spusti Vela emulátor, potom
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\deploy-band.ps1 -Target Emulator
+```
+
+Ak náramok stránku `pages/spike` neotvorí sám po pripojení (`launchWearApp`), dočasne nastav `"entry": "pages/spike"`.
+
+**Demo režim:** ak sa telefón do 4 s neozve (emulátor, náramok bez telefónnej appky), náramok sám prehráva
+ukážkovú túru (`vela/src/common/demo.js`): všetky šípky, „mimo trasy“, cieľ a mapový režim s ukážkovou mapou.
+Vľavo hore svieti žlté **DEMO**. Gestá fungujú: swipe hore = mapa, ťah v mape = iný výrez, dvojklik = späť na polohu,
+ťuk = šípky (po geste demo 10 s nemení režim). Po pripojení telefónu sa demo samo vypne.
+V AIoT IDE stačí **Debug**, náš skript netreba.
+
+**AIoT IDE je po čínsky?** `Ctrl+Shift+P` → napíš `Configure Display Language` (alebo `配置显示语言`) → `English`
+→ reštart. Ak angličtina v zozname nie je, v `%USERPROFILE%\.aiot-ide\argv.json` nastav `"locale": "en"`.
 
 ### 6. Spustenie
 

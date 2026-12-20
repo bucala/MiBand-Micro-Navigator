@@ -5,28 +5,31 @@
     <!-- ===== Režim B: šípkový (portrait, čierne pozadie = AMOLED úspora) ===== -->
     <div if="{{mode === 'arrow'}}" class="arrow-mode">
       <image class="arrow-img" src="/common/arrows/{{dir}}.png"></image>
-      <text class="arrow-dist {{off ? 'warn' : ''}}">{{off ? 'MIMO TRASY' : dist}}</text>
+      <text class="arrow-dist {{off ? 'warn' : (arrived ? 'done' : (near ? 'near' : ''))}}">{{off ? 'MIMO TRASY' : dist}}</text>
       <text class="arrow-street" if="{{street}}">{{street}}</text>
       <text class="arrow-foot">{{rem}}  ·  {{eta}}</text>
       <text class="link-dot {{linkOk ? 'ok' : 'bad'}}">●</text>
+      <text class="demo-tag" if="{{demo}}">DEMO</text>
     </div>
 
     <!-- ===== Režim A: mapový (landscape, otočený o 90°) ===== -->
     <div elif="{{mode === 'map'}}" class="map-mode">
       <!-- Panel manévru: v landscape vľavo (35 %), na fyzickom displeji hore (171 px).
-           Box má landscape rozmery 171×192 a je otočený okolo stredu → text číta používateľ "naležato". -->
+           Box má landscape rozmery 171×192 a je otočený o 90° (okolo ľavého horného rohu, viď CSS) → text číta používateľ "naležato". -->
       <div class="panel-slot" if="{{!panelInImage}}">
         <div class="panel-rot">
           <image class="panel-arrow" src="/common/arrows/{{dir}}.png"></image>
           <div class="panel-texts">
             <text class="panel-dist {{off ? 'warn' : ''}}">{{off ? 'MIMO' : dist}}</text>
             <text class="panel-street">{{street}}</text>
+            <text class="panel-foot">{{rem}}  ·  {{eta}}</text>
           </div>
         </div>
       </div>
       <!-- Mapa: obrázok už otočený v telefóne (192×318). Double-buffer: striedame 2 súbory. -->
       <image class="{{panelInImage ? 'map-full' : 'map-img'}}" src="{{mapSrc}}" if="{{mapSrc}}"></image>
       <text class="map-wait" else>Čakám na mapu…</text>
+      <text class="demo-tag demo-tag-map" if="{{demo}}">DEMO</text>
     </div>
   </div>
 </template>
@@ -38,10 +41,12 @@ import vibrator from '@system.vibrator'
 import device from '@system.device'
 import brightness from '@system.brightness'
 import { FrameAssembler, msg, remapDrag } from '../../common/protocol.js'
+import { DemoPlayer, DEMO_STEP_MS, DEMO_START_DELAY_MS } from '../../common/demo.js'
 
 const TAP_MS = 300          // dvojklik → recenter
 const DRAG_MIN_PX = 12      // menší pohyb = ťuk
 const ROT = 90              // otočenie landscape pohľadu (musí sedieť s FrameRequest.rotateForBand)
+const DEMO_USER_HOLD_MS = 10000 // po geste používateľa demo 10 s nemení režim
 
 export default {
   private: {
@@ -52,10 +57,13 @@ export default {
     rem: '',
     eta: '',
     off: false,
+    near: false,            // manéver je blízko (≤ 50 m) → vzdialenosť žltá
+    arrived: false,         // posledný manéver = cieľ → vzdialenosť zelená
     linkOk: false,
     lastErr: 0,
     mapSrc: '',
     panelInImage: false,    // fallback, ak transform: rotate na danom FW nefunguje
+    demo: false,            // bez telefónu prehráva ukážkovú túru (common/demo.js)
   },
 
   conn: null,
@@ -63,18 +71,30 @@ export default {
   buf: 0,
   touch: null,
   lastTap: 0,
+  player: null,
+  demoStartTimer: null,
+  demoTimer: null,
+  userHoldUntil: 0,
 
   onInit() {
     this.asm = new FrameAssembler()
-    this.conn = interconnect.instance()
-    this.conn.onopen = () => { this.linkOk = true; this.hello() }
-    this.conn.onclose = () => { this.linkOk = false }
-    this.conn.onerror = () => { this.linkOk = false }
-    this.conn.onmessage = (e) => this.onMessage(e)
-    this.checkLink(() => this.hello())
+    // Demo časovač ako prvý: ak spojenie s telefónom zlyhá (emulátor nemusí mať interconnect), demo aj tak naskočí.
+    this.demoStartTimer = setTimeout(() => { if (!this.linkOk) this.startDemo() }, DEMO_START_DELAY_MS)
+    try {
+      this.conn = interconnect.instance()
+      this.conn.onopen = () => { this.linkOk = true; this.stopDemo(); this.hello() }
+      this.conn.onclose = () => { this.linkOk = false }
+      this.conn.onerror = () => { this.linkOk = false }
+      this.conn.onmessage = (e) => this.onMessage(e)
+      this.checkLink(() => this.hello())
+    } catch (err) {
+      this.conn = null
+      console.error('MBN interconnect nedostupný: ' + err)
+    }
   },
 
   onShow() {
+    if (this.demo) this.runDemoTimer()
     this.send(msg('vis', { on: true }))
     this.keepScreen(this.mode === 'map')
   },
@@ -83,10 +103,50 @@ export default {
     // Telefón prestane renderovať mapu → šetrí BLE aj batériu oboch zariadení
     this.send(msg('vis', { on: false }))
     this.keepScreen(false)
+    this.pauseDemoTimer()
   },
 
   onDestroy() {
     this.keepScreen(false)
+    clearTimeout(this.demoStartTimer)
+    this.pauseDemoTimer()
+  },
+
+  // ---------- demo režim ----------
+
+  startDemo() {
+    console.info('MBN demo start')
+    this.player = new DemoPlayer()
+    this.demo = true
+    this.demoTick()
+    this.runDemoTimer()
+  },
+
+  stopDemo() {
+    clearTimeout(this.demoStartTimer)
+    this.pauseDemoTimer()
+    if (!this.demo) return
+    this.demo = false
+    this.mapSrc = ''
+    this.dist = '--'; this.street = ''; this.rem = ''; this.eta = ''; this.off = false; this.dir = 'straight'
+    this.near = false; this.arrived = false
+  },
+
+  runDemoTimer() {
+    this.pauseDemoTimer()
+    this.demoTimer = setInterval(() => this.demoTick(), DEMO_STEP_MS)
+  },
+
+  pauseDemoTimer() {
+    if (this.demoTimer) { clearInterval(this.demoTimer); this.demoTimer = null }
+  },
+
+  demoTick() {
+    const p = this.player.next()
+    // používateľ práve skúša gestá → nemeníme mu režim pod rukami
+    if (Date.now() < this.userHoldUntil) p.m = this.mode
+    this.onNav(p)
+    if (this.mode === 'map' && !this.mapSrc) this.mapSrc = this.player.map()
   },
 
   // ---------- komunikácia ----------
@@ -118,13 +178,16 @@ export default {
     if (!this.conn) return
     // Interconnect prenáša len stringy → vždy JSON.stringify (objekt by telefón dostal ako "[object Object]").
     // Kódy chýb: 1001/1006 = nezhodný podpis .rpk vs APK, 204 = odpojené.
-    this.conn.send({ data: JSON.stringify(obj), fail: (e, code) => { this.linkOk = false; this.lastErr = code } })
+    try {
+      this.conn.send({ data: JSON.stringify(obj), fail: (e, code) => { this.linkOk = false; this.lastErr = code } })
+    } catch (err) { this.linkOk = false }
   },
 
   onMessage(e) {
     let m = e && e.data
     if (typeof m === 'string') { try { m = JSON.parse(m) } catch (err) { return } }
     if (!m || !m.t) return
+    if (this.demo) this.stopDemo() // prišli skutočné dáta z telefónu
     switch (m.t) {
       case 'nav': return this.onNav(m)
       case 'fb': return this.asm.begin(m)
@@ -145,7 +208,16 @@ export default {
     this.rem = m.rem || ''
     this.eta = m.eta || ''
     this.off = !!m.off
+    this.arrived = m.dir === 'arrive'
+    this.near = !m.off && !this.arrived && this.isNear(m.dist)
     if (m.vib) this.vibrate(m.off ? 'long' : 'short')
+  },
+
+  // "50 m" → true; "1,2 km" / "" → false. Len na zvýraznenie, nie na logiku.
+  isNear(s) {
+    if (!s || /km/i.test(s)) return false
+    const n = parseInt(String(s).replace(/[^0-9]/g, ''), 10)
+    return !isNaN(n) && n <= 50
   },
 
   onFrameEnd(m) {
@@ -170,6 +242,7 @@ export default {
   setMode(mode, notifyPhone) {
     this.mode = mode
     this.keepScreen(mode === 'map')
+    if (this.demo && mode === 'map' && !this.mapSrc) this.mapSrc = this.player.map()
     if (notifyPhone) this.send(msg('mode', { m: mode }))
   },
 
@@ -197,10 +270,12 @@ export default {
     const dX = t.clientX - s.x
     const dY = t.clientY - s.y
     if (Math.abs(dX) < DRAG_MIN_PX && Math.abs(dY) < DRAG_MIN_PX) return // ťuk – rieši onTap
+    this.userHoldUntil = Date.now() + DEMO_USER_HOLD_MS
 
     if (this.mode === 'map') {
       // Posun mapy: pošleme ťah v súradniciach landscape pohľadu, telefón pregeneruje výrez.
       const d = remapDrag(dX, dY, ROT)
+      if (this.demo) { this.mapSrc = this.player.pan(d.dx); return }
       this.send(msg('pan', { dx: Math.round(d.dx), dy: Math.round(d.dy) }))
     } else if (Math.abs(dY) > Math.abs(dX) && dY < 0) {
       // Šípkový režim: swipe hore = prepni na mapu
@@ -210,10 +285,14 @@ export default {
 
   onTap() {
     const now = Date.now()
+    this.userHoldUntil = now + DEMO_USER_HOLD_MS
     if (now - this.lastTap < TAP_MS) {
       this.lastTap = 0
       // Dvojklik: v mape recenter, v šípkovom režime nič
-      if (this.mode === 'map') this.send(msg('recenter'))
+      if (this.mode === 'map') {
+        if (this.demo) this.mapSrc = this.player.recenter()
+        else this.send(msg('recenter'))
+      }
       return
     }
     this.lastTap = now
@@ -246,8 +325,12 @@ export default {
 .arrow-street { font-size: 22px; color: #bbbbbb; margin-top: 8px; text-align: center; width: 180px; lines: 2; }
 .arrow-foot { font-size: 20px; color: #888888; margin-top: 24px; }
 .warn { color: #ff5040; }
+.near { color: #f1c40f; }       /* manéver ≤ 50 m */
+.done { color: #2ecc71; }       /* cieľ */
 .link-dot { position: absolute; top: 12px; right: 12px; font-size: 14px; }
 .ok { color: #2ecc71; }
+.demo-tag { position: absolute; top: 8px; left: 10px; font-size: 14px; color: #f1c40f; font-weight: bold; }
+.demo-tag-map { top: 460px; left: 8px; }  /* v mapovom režime dole nad mapou, nie cez panel */
 .bad { color: #ff5040; }
 
 /* ---------- mapový režim (landscape otočený o 90° v smere hodín) ---------- */
@@ -262,12 +345,16 @@ export default {
   background-color: #111418;
 }
 .panel-rot {
-  /* landscape box 171×192, vycentrovaný v slote 192×171 a otočený okolo stredu */
+  /* landscape box 171×192 otočený o 90° v smere hodín.
+     Vela otáča okolo ĽAVÉHO HORNÉHO rohu (overené v emulátore, pages/rotlab):
+     po rotácii box zaberá x ∈ [left−192, left], y ∈ [top, top+171],
+     preto left = 192, top = 0. Origin nastavený explicitne kvôli inému FW. */
   position: absolute;
-  left: 10px;              /* (192-171)/2 */
-  top: -11px;              /* (171-192)/2 */
+  left: 192px;
+  top: 0px;
   width: 171px;
   height: 192px;
+  transform-origin: 0px 0px;
   transform: rotate(90deg);
   flex-direction: column;
   align-items: center;
@@ -277,6 +364,7 @@ export default {
 .panel-texts { flex-direction: column; align-items: center; }
 .panel-dist { font-size: 40px; color: #ffffff; font-weight: bold; }
 .panel-street { font-size: 18px; color: #c8c8c8; width: 160px; text-align: center; lines: 1; text-overflow: ellipsis; }
+.panel-foot { font-size: 15px; color: #888888; margin-top: 6px; }
 
 .map-img { width: 192px; height: 319px; object-fit: cover; }
 .map-full { width: 192px; height: 490px; object-fit: cover; }

@@ -1,0 +1,45 @@
+<template>
+  <!-- Laboratórium rotácie, kolo 2: celý panel (šípka + text) otočený o 90°.
+       Kolo 1 ukázalo, že rotate funguje, ale otáča sa okolo ĽAVÉHO HORNÉHO rohu
+       a obsah mimo rodiča sa oreže. Tu skúšame kompenzáciu polohy. -->
+  <div class="page">
+    <text class="t">G origin 0 0, left 192</text>
+    <div class="slot"><div class="box g"><image class="arr" src="/common/arrows/right.png"></image><text class="d">G 120 m</text><text class="s">Hlavná ulica</text></div></div>
+
+    <text class="t">H default origin, left 192</text>
+    <div class="slot"><div class="box h"><image class="arr" src="/common/arrows/right.png"></image><text class="d">H 120 m</text><text class="s">Hlavná ulica</text></div></div>
+
+    <text class="t">I origin 50% 50%, centrované</text>
+    <div class="slot"><div class="box i"><image class="arr" src="/common/arrows/right.png"></image><text class="d">I 120 m</text><text class="s">Hlavná ulica</text></div></div>
+
+    <text class="t">J default origin, centrované (terajší)</text>
+    <div class="slot"><div class="box j"><image class="arr" src="/common/arrows/right.png"></image><text class="d">J 120 m</text><text class="s">Hlavná ulica</text></div></div>
+  </div>
+</template>
+
+<script>
+export default {}
+</script>
+
+<style>
+.page { width: 192px; height: 490px; flex-direction: column; background-color: #000000; }
+.t { font-size: 11px; color: #888888; height: 13px; margin-left: 4px; }
+.slot { width: 192px; height: 104px; background-color: #222a33; }
+.box {
+  position: absolute;
+  width: 104px;
+  height: 192px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: #3a2a55;
+  transform: rotate(90deg);
+}
+.g { left: 192px; top: 0px; transform-origin: 0px 0px; }
+.h { left: 192px; top: 0px; }
+.i { left: 44px; top: -44px; transform-origin: 50% 50%; }
+.j { left: 44px; top: -44px; }
+.arr { width: 48px; height: 48px; }
+.d { font-size: 26px; color: #ffffff; font-weight: bold; }
+.s { font-size: 13px; color: #c8c8c8; }
+</style>

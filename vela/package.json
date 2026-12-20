@@ -1,0 +1,16 @@
+{
+  "name": "miband-navigator-vela",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MiBand Micro Navigator – Vela Quick App (náramok)",
+  "scripts": {
+    "start": "aiot start --watch",
+    "build": "aiot build",
+    "release": "aiot release",
+    "test": "node --experimental-default-type=module test/protocol.test.mjs && node --experimental-default-type=module test/page.test.mjs"
+  },
+  "devDependencies": {
+    "@aiot-toolkit/jsc": "^1.0.10",
+    "aiot-toolkit": "^2.0.5"
+  }
+}
