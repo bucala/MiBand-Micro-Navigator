@@ -1,2 +1,11 @@
 # Nekomitovať! Skopíruj do local.properties
 MAPY_API_KEY=tvoj_kluc_z_developer.mapy.com
+
+# Spoločný podpis APK + .rpk (vytvor ho cez tools/make-signing.ps1)
+SIGN_STORE=../keys/miband-nav.jks
+SIGN_STORE_PASS=
+SIGN_ALIAS=mibandnav
+SIGN_KEY_PASS=
+
+# Len ak Pripojiť hlási DISCONNECTED, hoci je náramok v Mi Fitness pripojený
+WEAR_NODE_ID=

@@ -252,7 +252,7 @@ Riešenie v dvoch vrstvách:
 
 | Krok | Cieľ | Hotové, keď |
 |---|---|---|
-| **0. Spike (1 týždeň)** – najrizikovejšie veci | Xiaomi Wear SDK + Vela interconnect ping-pong; zmerať max. veľkosť správy a KB/s; overiť `writeArrayBuffer` + `<image>`, `transform: rotate`, swipe vs. systémové gesto, chovanie na pozadí | tlačidlo v telefóne → text na náramku a späť; tabuľka nameraných limitov |
+| **0. Spike (1 týždeň)** – najrizikovejšie veci, postup v [SPIKE.md](SPIKE.md) | Xiaomi Wear SDK + Vela interconnect ping-pong; zmerať max. veľkosť správy a KB/s; overiť `writeArrayBuffer` + `<image>`, `transform: rotate`, swipe vs. systémové gesto, chovanie na pozadí | tlačidlo v telefóne → text na náramku a späť; tabuľka nameraných limitov |
 | **1. Šípkový prototyp** | `NavigationService` + GPX import + `NavigationEngine` (z `core`) + `nav` pakety + vibrácie + notifikácia ako záloha | prejdeš si trasu po sídlisku iba so šípkami na náramku |
 | **2. Mapy.com routing** | plánovanie A→B (+waypointy) na MapLibre mape, profily turistika/bicykel/cesta, uloženie trasy, GPX export | trasa naplánovaná v appke, bez GPX |
 | **3. Mapový režim** | `MapTilePipeline` + `FrameScheduler` + landscape UI; pan/recenter | mapa sa na náramku obnovuje ~každé 2 s a reaguje na ťah |

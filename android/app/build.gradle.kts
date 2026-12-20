@@ -22,10 +22,31 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("String", "MAPY_API_KEY", "\"${localProps.getProperty("MAPY_API_KEY", "")}\"")
+        // Len ak SDK vracia prázdne connectedNodes: ID náramku (pozri docs/SPIKE.md)
+        buildConfigField("String", "WEAR_NODE_ID", "\"${localProps.getProperty("WEAR_NODE_ID", "")}\"")
+    }
+    // Jeden keystore pre APK aj .rpk (Xiaomi páruje appky podľa package name + podpisu).
+    // Cesta a heslá v local.properties: SIGN_STORE, SIGN_STORE_PASS, SIGN_ALIAS, SIGN_KEY_PASS.
+    val signStore = localProps.getProperty("SIGN_STORE")?.let { rootProject.file(it) }?.takeIf { it.exists() }
+    if (signStore != null) {
+        signingConfigs.create("shared") {
+            storeFile = signStore
+            storePassword = localProps.getProperty("SIGN_STORE_PASS")
+            keyAlias = localProps.getProperty("SIGN_ALIAS")
+            keyPassword = localProps.getProperty("SIGN_KEY_PASS")
+        }
+        buildTypes["debug"].signingConfig = signingConfigs["shared"]
+        buildTypes["release"].signingConfig = signingConfigs["shared"]
     }
     buildFeatures { buildConfig = true; compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+
+    // Reálna implementácia Xiaomi Wear SDK sa kompiluje len ak je .aar v app/libs/
+    // (inak beží aplikácia so simulovaným náramkom LoopbackWearSdk).
+    val hasXiaomiSdk = file("libs").listFiles()?.any { it.extension == "aar" } == true
+    sourceSets["main"].java.srcDirs(if (hasXiaomiSdk) listOf("src/xiaomi/java") else emptyList<String>())
+    defaultConfig.buildConfigField("boolean", "HAS_XIAOMI_SDK", hasXiaomiSdk.toString())
 }
 
 dependencies {

@@ -53,6 +53,7 @@ export default {
     eta: '',
     off: false,
     linkOk: false,
+    lastErr: 0,
     mapSrc: '',
     panelInImage: false,    // fallback, ak transform: rotate na danom FW nefunguje
   },
@@ -70,9 +71,7 @@ export default {
     this.conn.onclose = () => { this.linkOk = false }
     this.conn.onerror = () => { this.linkOk = false }
     this.conn.onmessage = (e) => this.onMessage(e)
-    this.conn.getReadyState({
-      success: (d) => { if (d.status === 1) { this.linkOk = true; this.hello() } },
-    })
+    this.checkLink(() => this.hello())
   },
 
   onShow() {
@@ -102,9 +101,24 @@ export default {
     })
   },
 
+  // getReadyState nie je na každom FW; komunitné appky (VelaWatchNav) používajú getApkStatus.
+  checkLink(onUp) {
+    const up = (ok) => { this.linkOk = ok; if (ok && onUp) onUp() }
+    const c = this.conn
+    if (c.getReadyState) c.getReadyState({ success: (d) => up(d.status === 1), fail: () => this.apkStatus(up) })
+    else this.apkStatus(up)
+  },
+
+  apkStatus(up) {
+    if (!this.conn.getApkStatus) return
+    this.conn.getApkStatus({ success: (d) => up(d && d.status === 'CONNECTED') })
+  },
+
   send(obj) {
     if (!this.conn) return
-    this.conn.send({ data: obj, fail: () => { this.linkOk = false } })
+    // Interconnect prenáša len stringy → vždy JSON.stringify (objekt by telefón dostal ako "[object Object]").
+    // Kódy chýb: 1001/1006 = nezhodný podpis .rpk vs APK, 204 = odpojené.
+    this.conn.send({ data: JSON.stringify(obj), fail: (e, code) => { this.linkOk = false; this.lastErr = code } })
   },
 
   onMessage(e) {
