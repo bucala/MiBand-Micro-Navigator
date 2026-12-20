@@ -1,4 +1,4 @@
-<#
+﻿<#
   Vytvorí JEDEN podpisový kľúč pre Android APK aj Vela .rpk.
   Xiaomi Wear SDK spojí appku v telefóne s appkou v náramku len ak majú
   rovnaký package name A rovnaký podpis (inak send() končí kódom 1001/1006).

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Zostaví Vela appku (vela/) a nahrá ju do Mi Bandu cez telefón, alebo do emulátora z AIoT IDE.
 
