@@ -10,3 +10,5 @@ vela/build/
 vela/node_modules/
 .temp_vela/
 mifitness-classes.txt
+# AIoT IDE si sem zapisuje lokálne nastavenia a MCP konfiguráciu
+vela/.vscode/
