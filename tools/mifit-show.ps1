@@ -14,5 +14,7 @@ if ($Grep) {
     if (Test-Path $f) { Get-Content $f | Where-Object { $_ -notmatch '@Metadata|^import ' } } else { "// NENAJDENE: $f" }
   }
 }
-$text | Set-Clipboard
-Write-Host "Skopirovanych riadkov: $(@($text).Count) - vloz ich do chatu (Ctrl+V)."
+$text | Out-File -Encoding utf8 mifit-show.txt
+try { $text | Set-Clipboard } catch {}
+$text
+Write-Host "Riadkov: $(@($text).Count). Ulozene aj v mifit-show.txt (notepad mifit-show.txt)."
