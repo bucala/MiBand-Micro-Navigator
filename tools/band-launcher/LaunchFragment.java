@@ -19,6 +19,7 @@ import java.util.Enumeration;
 public class LaunchFragment {
     public static void main(String[] args) {
         if (args.length >= 2 && args[0].equals("--find")) { find(args[1]); return; }
+        String step = "start";
         try {
             Looper.prepareMainLooper();
             String apkPath = args[0];
@@ -29,10 +30,16 @@ public class LaunchFragment {
             String hostActivity = arg(args, 5, "com.xiaomi.fitness.baseui.common.CommonBaseActivity");
             dalvik.system.PathClassLoader cl =
                 new dalvik.system.PathClassLoader(apkPath, ClassLoader.getSystemClassLoader());
+            step = "exported?";
+            printActivityInfo(hostActivity);
+            step = "load builder " + builderName;
             Class<?> builderClass = cl.loadClass(builderName);
             Object builder = builderClass.newInstance();
+            step = "load fragment " + fragmentName;
             Class<?> fragmentClass = cl.loadClass(fragmentName);
+            step = "builder." + setName + "(Class)";
             builderClass.getMethod(setName, Class.class).invoke(builder, fragmentClass);
+            step = "builder." + buildName + "()";
             Object fp = builderClass.getMethod(buildName).invoke(builder);
 
             Intent intent = new Intent();
@@ -40,6 +47,7 @@ public class LaunchFragment {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             intent.putExtra("fragment_param", (Parcelable) fp);
 
+            step = "startActivity " + hostActivity;
             java.lang.reflect.Method getService = Class.forName("android.app.ActivityManager").getDeclaredMethod("getService");
             getService.setAccessible(true);
             Object am = getService.invoke(null);
@@ -60,8 +68,11 @@ public class LaunchFragment {
             }
             System.out.println("FAILED: no matching startActivity method");
         } catch (Throwable e) {
-            System.err.println("ERROR: " + e);
-            e.printStackTrace();
+            Throwable root = e;
+            while (root.getCause() != null) root = root.getCause();
+            // všetko na stdout, nech to PowerShell zachytí v poradí
+            System.out.println("ERROR at [" + step + "]: " + root);
+            root.printStackTrace(System.out);
         }
     }
 
@@ -88,5 +99,27 @@ public class LaunchFragment {
             Class<?> b = cl.loadClass("com.xiaomi.fitness.baseui.common.FragmentParams$b");
             for (Method m : b.getDeclaredMethods()) System.out.println("BUILDER " + m);
         } catch (Throwable t) { System.out.println("BUILDER ? " + t); }
+    }
+
+    /** Je aktivita exportovaná? Shell (uid 2000) smie spustiť len exportované aktivity. */
+    private static void printActivityInfo(String activity) {
+        try {
+            Object pm = Class.forName("android.app.AppGlobals").getMethod("getPackageManager").invoke(null);
+            android.content.ComponentName cn = new android.content.ComponentName("com.xiaomi.wearable", activity);
+            Object info = null;
+            for (Method m : pm.getClass().getMethods()) {
+                if (!m.getName().equals("getActivityInfo") || m.getParameterTypes().length != 3) continue;
+                Class<?> f = m.getParameterTypes()[1];
+                info = m.invoke(pm, cn, f == long.class ? (Object) 0L : (Object) 0, 0);
+                break;
+            }
+            if (info == null) { System.out.println("ACTIVITY " + activity + " NOT FOUND"); return; }
+            boolean exported = info.getClass().getField("exported").getBoolean(info);
+            Object perm = info.getClass().getField("permission").get(info);
+            System.out.println("ACTIVITY " + activity + " exported=" + exported + " permission=" + perm);
+        } catch (Throwable t) {
+            Throwable r = t; while (r.getCause() != null) r = r.getCause();
+            System.out.println("ACTIVITY " + activity + " info? " + r);
+        }
     }
 }

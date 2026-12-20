@@ -169,12 +169,20 @@ foreach ($c in $Candidates) {
     if ($top -match 'com\.xiaomi\.wearable') { $opened = $true; Write-Host "    otvorené: $($top.Trim())"; break }
     Write-Host "    aktivita sa nezobrazila ($top)"
   } else {
-    Write-Host ("    " + (($res -split "`n" | Where-Object { $_ -match 'ERROR|FAILED' } | Select-Object -First 1)))
+    # riadok ACTIVITY (exportovaná?) + skutočná príčina chyby a prvé riadky stack trace
+    $lines = $res -split "`n" | ForEach-Object { $_.TrimEnd() } | Where-Object { $_ }
+    $lines | Where-Object { $_ -match '^ACTIVITY' } | ForEach-Object { Write-Host "    $_" }
+    $i = [array]::FindIndex([string[]]$lines, [Predicate[string]] { param($l) $l -match '^(ERROR|FAILED)' })
+    if ($i -ge 0) { $lines[$i..([math]::Min($i + 4, $lines.Count - 1))] | ForEach-Object { Write-Host "    $_" } }
   }
 }
 if (-not $opened) {
   Write-Host "==> Hľadám v Mi Fitness kandidátske triedy (môže trvať ~30 s)..." -ForegroundColor Yellow
   $found = Invoke-Adb shell "CLASSPATH=$DeviceDex app_process / LaunchFragment --find $apk" | Out-String
+  # exportované aktivity Mi Fitness s intent filtrom (možné vstupné body)
+  $found += "`n--- exportované aktivity (výber) ---`n" + ((Invoke-Adb shell "dumpsys package com.xiaomi.wearable" |
+    Where-Object { $_ -match 'com\.xiaomi\.wearable/\S*(Common|Debug|Fragment|Container|Router|Web)' } |
+    ForEach-Object { $_.Trim() } | Sort-Object -Unique) -join "`n")
   $out = Join-Path $Root "mifitness-classes.txt"
   ($ver + "`n" + $res + "`n" + $found) | Set-Content $out -Encoding UTF8
   Write-Host $found
