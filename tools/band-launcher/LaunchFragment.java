@@ -5,23 +5,34 @@
  * Prevzaté z https://github.com/oryonatan/xiaomi-band-development (MIT, scripts/deploy.sh).
  * Mená tried FragmentParams$b / metód e(), b() sú obfuskované a platia pre verziu Mi Fitness,
  * na ktorej to autor overil – pri inej verzii sa môžu líšiť (chyba NoSuchMethodException).
+ *
+ * Použitie (app_process):
+ *   LaunchFragment <apk[:split...]> [fragmentClass] [builderClass] [setClassMethod] [buildMethod]
+ *   LaunchFragment --find <apk[:split...]>   vypíše kandidátske triedy (keď sa mená v novej verzii zmenia)
  */
 import android.content.Intent;
 import android.os.Looper;
 import android.os.Parcelable;
+import java.lang.reflect.Method;
+import java.util.Enumeration;
 
 public class LaunchFragment {
     public static void main(String[] args) {
+        if (args.length >= 2 && args[0].equals("--find")) { find(args[1]); return; }
         try {
             Looper.prepareMainLooper();
             String apkPath = args[0];
+            String fragmentName = arg(args, 1, "com.xiaomi.xms.wearable.ui.debug.ThirdAppDebugFragment");
+            String builderName = arg(args, 2, "com.xiaomi.fitness.baseui.common.FragmentParams$b");
+            String setName = arg(args, 3, "e");
+            String buildName = arg(args, 4, "b");
             dalvik.system.PathClassLoader cl =
                 new dalvik.system.PathClassLoader(apkPath, ClassLoader.getSystemClassLoader());
-            Class<?> builderClass = cl.loadClass("com.xiaomi.fitness.baseui.common.FragmentParams$b");
+            Class<?> builderClass = cl.loadClass(builderName);
             Object builder = builderClass.newInstance();
-            Class<?> fragmentClass = cl.loadClass("com.xiaomi.xms.wearable.ui.debug.ThirdAppDebugFragment");
-            builderClass.getMethod("e", Class.class).invoke(builder, fragmentClass);
-            Object fp = builderClass.getMethod("b").invoke(builder);
+            Class<?> fragmentClass = cl.loadClass(fragmentName);
+            builderClass.getMethod(setName, Class.class).invoke(builder, fragmentClass);
+            Object fp = builderClass.getMethod(buildName).invoke(builder);
 
             Intent intent = new Intent();
             intent.setClassName("com.xiaomi.wearable", "com.xiaomi.fitness.baseui.common.CommonBaseActivity");
@@ -51,5 +62,30 @@ public class LaunchFragment {
             System.err.println("ERROR: " + e);
             e.printStackTrace();
         }
+    }
+
+    private static String arg(String[] a, int i, String def) {
+        return a.length > i && !a[i].isEmpty() ? a[i] : def;
+    }
+
+    /** Prehľadá dex súbory Mi Fitness a vypíše triedy, ktoré môžu byť debug stránkou / builderom. */
+    @SuppressWarnings("deprecation")
+    private static void find(String apks) {
+        java.util.regex.Pattern pat = java.util.regex.Pattern.compile(
+            "(?i).*(thirdapp|third_app|appdebug|\\.debug\\..*fragment|fragmentparams|commonbaseactivity).*");
+        for (String apk : apks.split(":")) {
+            try {
+                dalvik.system.DexFile df = new dalvik.system.DexFile(apk);
+                for (Enumeration<String> e = df.entries(); e.hasMoreElements(); ) {
+                    String n = e.nextElement();
+                    if (pat.matcher(n).matches()) System.out.println("CLASS " + n);
+                }
+            } catch (Throwable t) { System.out.println("SKIP " + apk + " " + t); }
+        }
+        try {
+            ClassLoader cl = new dalvik.system.PathClassLoader(apks, ClassLoader.getSystemClassLoader());
+            Class<?> b = cl.loadClass("com.xiaomi.fitness.baseui.common.FragmentParams$b");
+            for (Method m : b.getDeclaredMethods()) System.out.println("BUILDER " + m);
+        } catch (Throwable t) { System.out.println("BUILDER ? " + t); }
     }
 }

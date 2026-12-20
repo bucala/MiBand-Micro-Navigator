@@ -26,7 +26,12 @@ param(
   [string]$Serial = "",
   [switch]$NoBuild,
   [switch]$Bump,
-  [switch]$Uninstall
+  [switch]$Uninstall,
+  # Ak sa v novej verzii Mi Fitness zmenia (obfuskované) mená, zadaj ich podľa výpisu z --find:
+  [string]$FragmentClass = 'com.xiaomi.xms.wearable.ui.debug.ThirdAppDebugFragment',
+  [string]$BuilderClass = 'com.xiaomi.fitness.baseui.common.FragmentParams$b',
+  [string]$SetMethod = 'e',
+  [string]$BuildMethod = 'b'
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
@@ -44,7 +49,11 @@ $Sdk = Get-Sdk
 $Adb = Join-Path $Sdk "platform-tools\adb.exe"
 if (-not (Test-Path $Adb)) { throw "Chýba adb: $Adb (Android Studio -> SDK Manager -> SDK Tools -> Platform-Tools)" }
 
-function Invoke-Adb { & $Adb @script:AdbArgs @args }
+# stderr z adb nesmie v PS 5.1 ukončiť skript (NativeCommandError) -> všetko ako text
+function Invoke-Adb {
+  $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+  try { & $Adb @script:AdbArgs @args 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $old }
+}
 
 # ---------- zariadenie ----------
 $devices = & $Adb devices | Select-Object -Skip 1 | Where-Object { $_ -match "\tdevice$" } | ForEach-Object { ($_ -split "\t")[0] }
@@ -96,7 +105,8 @@ if ($Target -eq "Emulator") {
 }
 
 # ---------- launch.dex ----------
-$DeviceDex = "/data/local/tmp/launch.dex"
+$LauncherJava = Join-Path $PSScriptRoot "band-launcher\LaunchFragment.java"
+$DeviceDex = "/data/local/tmp/mbn-launch-" + (Get-FileHash $LauncherJava -Algorithm SHA256).Hash.Substring(0, 8) + ".dex"
 Invoke-Adb shell "test -f $DeviceDex && echo yes" | Out-String | Set-Variable hasDex
 if ($hasDex -notmatch "yes") {
   Write-Host "==> Kompilujem launch.dex (len prvýkrát)"
@@ -114,7 +124,7 @@ if ($hasDex -notmatch "yes") {
   $tmp = Join-Path $env:TEMP "mibandnav-launcher"
   Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force (Join-Path $tmp "classes"), (Join-Path $tmp "dex") | Out-Null
-  & $javac -source 8 -target 8 -bootclasspath $androidJar -d (Join-Path $tmp "classes") (Join-Path $PSScriptRoot "band-launcher\LaunchFragment.java")
+  & $javac -source 8 -target 8 -bootclasspath $androidJar -d (Join-Path $tmp "classes") $LauncherJava
   if ($LASTEXITCODE) { throw "javac zlyhal" }
   & $d8 (Join-Path $tmp "classes\LaunchFragment.class") --output (Join-Path $tmp "dex")
   if ($LASTEXITCODE) { throw "d8 zlyhal" }
@@ -127,13 +137,24 @@ Invoke-Adb shell "mkdir -p /sdcard/Xiaomi-band" | Out-Null
 Invoke-Adb push $Rpk.FullName "/sdcard/Xiaomi-band/$RpkName" | Out-Null
 
 # ---------- skrytá stránka Mi Fitness ----------
-$apk = (Invoke-Adb shell "pm path com.xiaomi.wearable" | Select-Object -First 1)
-if (-not $apk) { throw "Medzinárodná Mi Fitness (com.xiaomi.wearable) nie je nainštalovaná." }
-$apk = $apk.Trim() -replace '^package:', ''
+# všetky časti APK (base + splity), oddelené ':' pre PathClassLoader
+$apks = @(Invoke-Adb shell "pm path com.xiaomi.wearable" | Where-Object { $_ -match '^package:' } |
+          ForEach-Object { $_.Trim() -replace '^package:', '' })
+if (-not $apks) { throw "Medzinárodná Mi Fitness (com.xiaomi.wearable) nie je nainštalovaná." }
+$apk = $apks -join ':'
+$ver = (Invoke-Adb shell "dumpsys package com.xiaomi.wearable" | Where-Object { $_ -match 'versionName=' } | Select-Object -First 1)
+Write-Host "==> Mi Fitness $($ver.Trim()), APK častí: $($apks.Count)"
 Write-Host "==> Otváram Third App Support v Mi Fitness"
-$res = Invoke-Adb shell "CLASSPATH=$DeviceDex app_process / LaunchFragment $apk" 2>&1 | Out-String
+$launchArgs = "'$FragmentClass' '$BuilderClass' '$SetMethod' '$BuildMethod'"
+$res = Invoke-Adb shell "CLASSPATH=$DeviceDex app_process / LaunchFragment $apk $launchArgs" | Out-String
 if ($res -notmatch "SUCCESS") {
-  throw "Stránku sa nepodarilo otvoriť:`n$res`nAk je to NoSuchMethodException/ClassNotFound, táto verzia Mi Fitness má iné obfuskované mená – použi AstroBox / Notify."
+  Write-Host $res
+  Write-Host "==> Hľadám v Mi Fitness kandidátske triedy (môže trvať ~30 s)..." -ForegroundColor Yellow
+  $found = Invoke-Adb shell "CLASSPATH=$DeviceDex app_process / LaunchFragment --find $apk" | Out-String
+  $out = Join-Path $Root "mifitness-classes.txt"
+  ($ver + "`n" + $res + "`n" + $found) | Set-Content $out -Encoding UTF8
+  Write-Host $found
+  throw "Stránku sa nepodarilo otvoriť. Výpis je v $out – pošli ho, doplním správne mená (-FragmentClass ...)."
 }
 Start-Sleep -Seconds 4
 
