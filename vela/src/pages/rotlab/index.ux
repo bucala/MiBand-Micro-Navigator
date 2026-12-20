@@ -1,23 +1,19 @@
 <template>
-  <!-- Laboratórium rotácie: ktorý spôsob otočenia o 90° Vela runtime vykreslí? (panel mapového režimu) -->
+  <!-- Laboratórium rotácie, kolo 2: celý panel (šípka + text) otočený o 90°.
+       Kolo 1 ukázalo, že rotate funguje, ale otáča sa okolo ĽAVÉHO HORNÉHO rohu
+       a obsah mimo rodiča sa oreže. Tu skúšame kompenzáciu polohy. -->
   <div class="page">
-    <text class="t">A text transform</text>
-    <div class="box a"><text class="lbl rot">A 120 m</text></div>
+    <text class="t">G origin 0 0, left 192</text>
+    <div class="slot"><div class="box g"><image class="arr" src="/common/arrows/right.png"></image><text class="d">G 120 m</text><text class="s">Hlavná ulica</text></div></div>
 
-    <text class="t">B div transform (flex)</text>
-    <div class="box b"><div class="inner rot"><text class="lbl">B 120 m</text></div></div>
+    <text class="t">H default origin, left 192</text>
+    <div class="slot"><div class="box h"><image class="arr" src="/common/arrows/right.png"></image><text class="d">H 120 m</text><text class="s">Hlavná ulica</text></div></div>
 
-    <text class="t">C absolute + transform</text>
-    <div class="box c"><div class="abs rot"><text class="lbl">C 120 m</text></div></div>
+    <text class="t">I origin 50% 50%, centrované</text>
+    <div class="slot"><div class="box i"><image class="arr" src="/common/arrows/right.png"></image><text class="d">I 120 m</text><text class="s">Hlavná ulica</text></div></div>
 
-    <text class="t">D transform-origin</text>
-    <div class="box d"><text class="lbl rot-o">D 120 m</text></div>
-
-    <text class="t">E animácia (forwards)</text>
-    <div class="box e"><text class="lbl anim">E 120 m</text></div>
-
-    <text class="t">F inline style</text>
-    <div class="box f"><text class="lbl" style="transform: rotate(90deg);">F 120 m</text></div>
+    <text class="t">J default origin, centrované (terajší)</text>
+    <div class="slot"><div class="box j"><image class="arr" src="/common/arrows/right.png"></image><text class="d">J 120 m</text><text class="s">Hlavná ulica</text></div></div>
   </div>
 </template>
 
@@ -26,23 +22,24 @@ export default {}
 </script>
 
 <style>
-.page { width: 192px; height: 490px; flex-direction: column; background-color: #000000; padding-left: 6px; }
-.t { font-size: 11px; color: #888888; height: 14px; margin-top: 2px; }
-.box { width: 180px; height: 62px; justify-content: center; align-items: center; }
-.a { background-color: #402020; }
-.b { background-color: #204020; }
-.c { background-color: #202040; }
-.d { background-color: #404020; }
-.e { background-color: #204040; }
-.f { background-color: #402040; }
-.lbl { font-size: 16px; color: #ffffff; font-weight: bold; }
-.inner { width: 90px; height: 30px; justify-content: center; align-items: center; background-color: #3a7a3a; }
-.abs { position: absolute; left: 45px; top: 16px; width: 90px; height: 30px; justify-content: center; align-items: center; background-color: #3a3a9a; }
-.rot { transform: rotate(90deg); }
-.rot-o { transform-origin: 50% 50%; transform: rotate(90deg); }
-.anim { animation-name: turn; animation-duration: 10ms; animation-fill-mode: forwards; }
-@keyframes turn {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(90deg); }
+.page { width: 192px; height: 490px; flex-direction: column; background-color: #000000; }
+.t { font-size: 11px; color: #888888; height: 13px; margin-left: 4px; }
+.slot { width: 192px; height: 104px; background-color: #222a33; }
+.box {
+  position: absolute;
+  width: 104px;
+  height: 192px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: #3a2a55;
+  transform: rotate(90deg);
 }
+.g { left: 192px; top: 0px; transform-origin: 0px 0px; }
+.h { left: 192px; top: 0px; }
+.i { left: 44px; top: -44px; transform-origin: 50% 50%; }
+.j { left: 44px; top: -44px; }
+.arr { width: 48px; height: 48px; }
+.d { font-size: 26px; color: #ffffff; font-weight: bold; }
+.s { font-size: 13px; color: #c8c8c8; }
 </style>
