@@ -1,104 +1,92 @@
 # Plán: navigátor na reálnom Mi Band 9
 
-Zhrnutie zistení a realistický plán, ako dostať navigátor na fyzický náramok.
-Stav: emulátor funguje kompletne; reálny náramok rieši tento dokument.
+> Revízia 23. 12. 2026. Nahrádza verziu z 21. 12., ktorá obsahovala nesprávne tvrdenia (časť 5).
+> Na našom náramku zatiaľ nebolo overené nič z tohto plánu; stav dôkazov je pri každom bode.
 
-## 1. Dva formáty na Band 9 — nezamieňať
+## 1. Rozhodnutie
 
-| Formát | Čo to je | Čím sa tvorí/inštaluje | Vie prijímať živé dáta z telefónu? |
-|--------|----------|------------------------|-----------------------------------|
-| **`.rpk`** | Vela Quick App (plná appka s JS logikou) | Vela SDK → náš build; inštalácia natívne cez SPP | **Áno** — cez interconnect / Intent API |
-| **`.bin`** | Ciferník (watchface) — deklaratívny layout | AmazFaces / EasyFace Studio | **Nie** — len vstavané dáta náramku |
+- **C (natívne notifikácie) robíme ako prvé.** Nepotrebuje inštaláciu do náramku ani Xiaomi SDK.
+- **`.rpk` zachovávame** ako plnú verziu (šípky, mapa, gestá). Nie je to slepá vetva: iné projekty ho na Band 9
+  inštalujú a posielajú doň dáta z telefónu.
+- C ostane užitočné aj potom: je to záloha pre prípad, že `.rpk` nebeží alebo je displej zhasnutý
+  (ARCHITECTURE.md § 4 ju už predpokladá, v kóde ešte nie je).
 
-Náš navigátor **musí** byť `.rpk`. Nedá sa spraviť ako ciferník — viď bod 3.
+## 2. Čo variant C naozaj je
 
-## 2. Čo je „Aw" appka
+Pôvodne: „kŕmiť vstavanú navigačnú obrazovku Band 9“. **Že taká obrazovka na Band 9 existuje, sme nikde nepotvrdili.**
+Mi Fitness ju podľa dostupných zdrojov nemá a podobné appky posielajú buď notifikácie, alebo vlastnú `.rpk`.
+Gadgetbridge 0.95 síce uvádza navigačné pokyny pre Xiaomi, ale nevidel som kód ani potvrdenie pre Band 9.
 
-„Aw" = **AmazFaces** (apps.apple.com/app/amazfaces). Má dve časti:
-- **Studio** (screenshot): navrhuje **ciferníky**, pre Band 9 výstup **`.BIN`**. Flashuje do náramku natívne.
-- **Obchod**: distribuuje aj `.rpk` appky (odtiaľ prišiel Tetris).
+Realistické C je preto **notifikácia pri manévri**:
 
-Dôležité: Studio robí `.BIN` (ciferníky), nie náš formát `.rpk`.
+| | C – notifikácia | B – `.rpk` |
+|---|---|---|
+| Zobrazenie | text, napr. „↰ 50 m · Hlavná“ | veľká šípka, vzdialenosť, ulica, mapa |
+| Priebežné odpočítavanie | nie (každá zmena = nová notifikácia) | áno |
+| Mapa, gestá | nie | áno |
+| Vibrácia | áno, podľa nastavenia náramku | áno, kým appka beží |
+| Inštalácia do náramku | netreba | AstroBox |
 
-## 3. Prečo navigátor NEMÔŽE byť ciferník (`.BIN`)
+Posielať teda len pri 200 m, 50 m, zídení z trasy a v cieli, nie pri každom GPS fixe.
+Či font náramku zobrazí `↰ ↱ ↑`, treba overiť; záloha je text „Vľavo“.
 
-Ciferník na Band 9 je len layout naviazaný na **pevný zoznam vstavaných údajov**
-náramku: čas, dátum, kroky, tep, batéria, kalórie, počasie. Nemá:
-- runtime na vlastnú JS logiku,
-- žiadny kanál, ktorým by prijal od nášho telefónneho appky mapovú dlaždicu,
-  šípku manévru či navigačný JSON paket.
+Dve cesty, ako notifikáciu poslať:
+1. bežná Android notifikácia, ktorú zrkadlí Mi Fitness – bez SDK, začať touto,
+2. `NotifyApi.sendNotify(nodeId, title, text)` z Xiaomi SDK 1.4 – metóda v SDK existuje, správanie neoverené.
 
-Čiže ciferník vie zobraziť len to, čo náramok sám má zo senzorov. Živú navigáciu
-z telefónu zobraziť nevie. **Watchface ako navigátor = slepá ulička.**
+## 3. Prečo `.rpk` nie je slepá vetva
 
-## 4. Kanály na inštaláciu nášho `.rpk` na reálny Band 9
+| Otázka | Zistenie | Zdroj |
+|---|---|---|
+| Inštalácia vlastného `.rpk` na Band 9 | AstroBox: stránka zariadenia → aplikácie → **+** → súbor | KlikBand (skúšané na Band 9 z Macu), band9-quickapps |
+| Živé dáta telefón → náramok | cez Xiaomi SDK a **Mi Fitness**, na Band 9; rovnaký package a podpisový kľúč | Band OTP (`BandLink.java`) |
+| Sedí náš kód so SDK? | mená a parametre v `XiaomiWearSdkImpl.kt` zodpovedajú SDK 1.4; **neskompilované** | prezreté `xms-wearable-lib_1.4_release.aar` |
+| Navigácia vrátane mapy | funguje na Band 10 (BandNav); pre Band 9 len nepriame zmienky | README BandNav |
+| Gadgetbridge | vie inštalovať `.rpk`; 2026.11.1 vie aj posielať správy, ale s chybou, ktorú BandNav obchádza záplatou | zdrojový kód, poznámky BandNav |
 
-| Kanál | Inštalácia `.rpk`? | Stav |
-|-------|--------------------|------|
-| Mi Fitness debug (sideload) | — | **Blokované** — odstránené v Mi Fitness 3.60.0i |
-| Web (`miband_modifier`) | — | **Nemožné** — Web Bluetooth nevie Classic/SPP (potvrdené v jeho kóde) |
-| AmazFaces obchod | Áno (Tetris) | **?** — nevie sa, či berie vlastný/lokálny `.rpk` (Studio je len `.BIN`) |
-| **Gadgetbridge** (open source) | **Áno** | PR #5864 „Xiaomi: RpkService and App management", testované na Mi Band 9 |
+Poznámky:
+- AstroBox potrebuje spojenie s náramkom, ktoré inak drží Mi Fitness, a prihlásenie Xiaomi účtom alebo AuthKey.
+  Je to neoficiálny nástroj. **Náramok v Mi Fitness neodpájať** – kľúč sa tým zneplatní.
+- AuthKey a logy Mi Fitness sú ako heslo, nikam ich neposielať.
+- `.rpk` zostavený bez `vela/sign/` je podpísaný predvoleným kľúčom: demo pôjde, spojenie s telefónom **nie**.
+- Xiaomi SDK nepatrí do repa; súbor `.aar` ide do `android/app/libs/`.
 
-Gadgetbridge je natívna Android appka → vie SPP → vie nahrať `.rpk` do Band 9
-cez Bluetooth. To rieši **inštaláciu**.
+## 4. Postup
 
-## 5. Skutočný tvrdý blocker: živý dátový kanál (interconnect)
+**Krok 1 – test C bez programovania (náramok ostáva v Mi Fitness).**
+Povoliť Google Mapy v upozorneniach Mi Fitness a spustiť navigáciu. Zapísať, čo náramok ukáže:
+nič / jednu notifikáciu / aktualizovanú notifikáciu / celú navigačnú obrazovku.
+Posledná možnosť by vrátila do hry pôvodnú predstavu C.
 
-Gadgetbridge **issue #7218**: aj po nainštalovaní `.rpk` cez Gadgetbridge
-**watchappka nedostávala správy z telefónu**. Nahlasovateľ zistil, že:
-- **package name + podpisový certifikát sa musia zhodovať** medzi band `.rpk`
-  a telefónnou appkou (toto Mi Fitness vynucuje),
-- a samotné posielanie správ telefón↔náramok (interconnect / Intent API) je
-  mimo Mi Fitness **nedoriešené** (to je práve náplň #7218).
+**Krok 2 – C v našej appke.** Notifikácie pri manévri z `NavigationService` na samostatnom kanáli.
+Predpoklad: telefónna appka zatiaľ nemá plánovač ani tlačidlo na spustenie navigácie (`MainActivity` je TODO),
+takže treba aspoň načítanie GPX a štart, alebo simulovanú trasu.
 
-Dôsledok pre nás: **inštalácia je riešiteľná (Gadgetbridge), ale živý kanál
-telefón→náramok mimo Mi Fitness je ťažká, zatiaľ nevyriešená časť.** Bez neho by
-náš `.rpk` na náramku bežal len v demo režime (bez reálnej trasy).
+**Krok 3 – `.rpk` demo na náramku** cez AstroBox. Overí zobrazenie, otočený panel a gestá na skutočnom HW.
 
-- Package/cert zhoda = **v našej réžii** (ovládame náš `.rpk` aj náš telefónny app).
-- Či Gadgetbridge správy interconnectu vôbec prenáša = **otvorené, overiť**.
+**Krok 4 – živé spojenie.** Spoločný kľúč (`tools/make-signing.ps1`), SDK do `app/libs`, nový build oboch častí,
+návrat do Mi Fitness a meranie podľa SPIKE.md. Výsledok rozhodne o mapovom režime.
 
-## 6. Plán — tri cesty
+Kroky 1 a 3 sú nezávislé a obe sa dajú spraviť hneď.
 
-### Cesta A — Emulátor (hotová, náš spoľahlivý demo/dev terč)
-- Navigátor beží kompletne v emulátore (mapa, manévre, near/cieľ, U-šípka).
-- Ostáva: doladenie podľa chuti (obrazovka cieľa, indikátor „odpojené", prechody).
-- **Výhoda:** funguje dnes, 0 blockerov. **Nevýhoda:** nie je to reálny náramok.
+## 5. Opravy oproti verzii z 21. 12.
 
-### Cesta B — Reálny náramok cez Gadgetbridge (R&D)
-1. **Inštalačný spike:** cez Gadgetbridge (PR #5864 / jeho vydanie) nahrať náš
-   `.rpk` na Band 9. Overiť, že sa appka na náramku spustí.
-2. **Interconnect spike:** zistiť, či Gadgetbridge prenesie naše pakety
-   telefón→náramok. Zladiť package name + podpis medzi `.rpk` a telefónnou appkou.
-3. Ak interconnect cez Gadgetbridge nejde → buď prispieť do #7218, alebo Cesta C.
-- **Výhoda:** open source, auditovateľné, bez Mi Fitness. **Nevýhoda:** krok 2 je
-  neistý, prípadne vlastný výskum protokolu.
+| Pôvodné tvrdenie | Skutočnosť |
+|---|---|
+| Band 9 má natívnu turn-by-turn obrazovku | nepotvrdené |
+| Gadgetbridge jej formát z väčšej časti zreverzoval | nemal som na to zdroj |
+| Živý kanál do `.rpk` je nevyriešený | platilo len mimo Mi Fitness; cez Mi Fitness funguje iným projektom na Band 9 |
+| Vlastný `.rpk` vie nahrať len Gadgetbridge, prípadne obchod „Aw“ | vie to aj AstroBox (SPIKE.md ho už uvádzal ako zálohu) |
+| „Aw“ = AmazFaces | nepotvrdené; appka je z amazfitwatchfaces.com. Z obchodu inštaluje `.rpk`, vlastný súbor neoverené |
 
-### Cesta C — Využiť NATÍVNU navigačnú obrazovku Band 9 (najsľubnejšie pre HW)
-Band 9 **už vie** zobraziť turn-by-turn šípky, keď na telefóne beží Google Maps /
-Amap navigácia (cez štandardný nav-data kanál náramku). Namiesto vlastného `.rpk`
-by náš telefónny app **kŕmil vstavanú nav obrazovku** náramku našimi dátami
-(emulácia nav notifikácií / nav-data protokolu, ktorý Gadgetbridge z veľkej časti
-zreverzoval).
-- **Výhoda:** obchádza ZÁROVEŇ inštaláciu aj interconnect — žiadna vlastná band
-  appka netreba. **Nevýhoda:** treba zreverzovať formát nav rámcov.
-
-## 7. Čo viem spraviť ja hneď (bez náramku)
-- Doladiť emulátorovú verziu (Cesta A).
-- Overiť stav Gadgetbridge PR #5864 (či je zmergovaný / v ktorom vydaní) a zistiť
-  presný postup inštalácie `.rpk` — keď Codeberg prestane blokovať IP.
-- Naštudovať z Gadgetbridge zdrojov formát interconnectu aj nav-data kanála
-  (podklad pre Cestu B aj C).
-- Zladiť package name/podpis nášho `.rpk` s plánovanou telefónnou appkou.
-
-## 8. Čo potrebuje teba / tvoj PC / náramok
-- Overiť v AmazFaces **obchode** (nie Studiu), či sa dá nahrať vlastný lokálny `.rpk`.
-- Nainštalovať Gadgetbridge a vyskúšať nahratie nášho `.rpk` na Band 9.
-- Prípadné testy párovania/odpájania Mi Fitness.
+Naďalej platí: ciferník `.bin` živú navigáciu nezobrazí, webový `miband_modifier` na Band 9 nenainštaluje nič
+a skrytá stránka v Mi Fitness 3.60.0i je zablokovaná.
 
 ## Zdroje
-- Gadgetbridge RPK app management (PR): https://codeberg.org/Freeyourgadget/Gadgetbridge/pulls/5864
-- Gadgetbridge interconnect/Intent messaging (issue): https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/7218
-- EasyFace (watchface editor, Band 9): https://github.com/m0tral/EasyFace
-- AmazFaces: https://apps.apple.com/my/app/amazfaces/id1462259687
+
+- Band OTP (Band 9, telefón ⇄ `.rpk`): https://github.com/TheOverthinkerDev/mi-band-9-mfa-fork
+- KlikBand (Band 9, AstroBox aj Gadgetbridge): https://github.com/ashafizullah/klikband
+- band9-quickapps (postup AstroBox): https://github.com/tdangeti9/band9-quickapps
+- BandNav (Band 10, navigácia): https://github.com/minhngoc2512/bandnav
+- Gadgetbridge 0.95: https://gadgetbridge.org/blog/release-0_95_01/
+- AstroBox: https://astrobox.online/en/downloads
